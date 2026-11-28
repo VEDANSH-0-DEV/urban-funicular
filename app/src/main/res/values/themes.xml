@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.DhartiPutra" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#2E7D32</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.DhartiPutra.Base</item>
+    </style>
+    <style name="Theme.DhartiPutra.Base" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
