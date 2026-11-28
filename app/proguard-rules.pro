@@ -1,5 +1,0 @@
--keepattributes *Annotation*, InnerClasses
--dontwarn org.jetbrains.annotations.**
--keep,includedescriptorclasses class com.codeureka.jatjodi.data.**$$serializer { *; }
--keepclassmembers class com.codeureka.jatjodi.data.** { *** Companion; }
--keepclasseswithmembers class com.codeureka.jatjodi.data.** { kotlinx.serialization.KSerializer serializer(...); }
