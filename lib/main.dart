@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:video_player/video_player.dart';
@@ -16,6 +17,39 @@ const _key = String.fromEnvironment('SUPABASE_ANON_KEY');
 SupabaseClient get db => Supabase.instance.client;
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 Map<String, M> people = {};
+Set<String> blocked = {};
+final lang = ValueNotifier<String>('en');
+const _hi = {
+  'Home': 'होम', 'Reels': 'रील्स', 'Explore': 'खोजें', 'Chat': 'चैट', 'Profile': 'प्रोफ़ाइल', 'Language': 'भाषा',
+  'Notifications': 'सूचनाएँ', 'Post': 'पोस्ट करें', 'What’s on your mind': 'आपके मन में क्या है',
+  'Edit profile': 'प्रोफ़ाइल बदलें', 'Sign out': 'साइन आउट', 'Blocked members': 'ब्लॉक किए गए सदस्य', 'Unblock': 'अनब्लॉक करें',
+  'Sons and daughters of the soil, together.': 'धरती के बेटे-बेटियाँ, एक साथ।',
+  'No email or password needed. Just tell us your name.': 'ईमेल या पासवर्ड की ज़रूरत नहीं। बस अपना नाम बताइए।',
+  'Your name': 'आपका नाम', 'Enter Dhartiputra': 'धरतीपुत्र में प्रवेश करें', 'Entering…': 'प्रवेश हो रहा है…',
+  'Already saved your account? Sign in with email': 'खाता पहले से सहेजा है? ईमेल से साइन इन करें',
+  'Comments': 'टिप्पणियाँ', 'Upcoming events': 'आने वाले कार्यक्रम', 'New event': 'नया कार्यक्रम',
+  'Suggested for you': 'आपके लिए सुझाव', 'Trending this week': 'इस हफ़्ते चर्चा में', 'Rooms': 'कमरे',
+  'Going': 'आऊँगा', 'Maybe': 'शायद', 'Save my account': 'मेरा खाता सहेजें', 'Delete my account': 'मेरा खाता हटाएँ',
+};
+String t(String k) => lang.value == 'hi' ? (_hi[k] ?? k) : k;
+Future<void> setLang(String v) async {
+  lang.value = v;
+  (await SharedPreferences.getInstance()).setString('lang', v);
+}
+Future<void> setBlock(BuildContext c, String id, bool on) async {
+  try {
+    if (on) {
+      await db.from('blocks').insert({'blocked': id});
+      blocked.add(id);
+    } else {
+      await db.from('blocks').delete().eq('blocked', id);
+      blocked.remove(id);
+    }
+    if (c.mounted) toast(c, on ? 'Blocked.' : 'Unblocked.');
+  } catch (e) {
+    if (c.mounted) toast(c, errText(e));
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +58,7 @@ Future<void> main() async {
     return;
   }
   await Supabase.initialize(url: _url, anonKey: _key);
+  lang.value = (await SharedPreferences.getInstance()).getString('lang') ?? 'en';
   runApp(const DhartiputraApp());
 }
 
@@ -56,7 +91,7 @@ class DhartiputraApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
         valueListenable: themeMode,
-        builder: (_, m, __) => MaterialApp(title: 'Dhartiputra', debugShowCheckedModeBanner: false, theme: _theme(Brightness.light), darkTheme: _theme(Brightness.dark), themeMode: m, home: const AuthGate()),
+        builder: (_, m, __) => ValueListenableBuilder<String>(valueListenable: lang, builder: (_, l, __) => MaterialApp(key: ValueKey(l), title: 'Dhartiputra', debugShowCheckedModeBanner: false, theme: _theme(Brightness.light), darkTheme: _theme(Brightness.dark), themeMode: m, home: const AuthGate())),
       );
 }
 
@@ -138,6 +173,20 @@ class _AuthGateState extends State<AuthGate> {
       future: _me,
       builder: (c, s) {
         if (s.connectionState != ConnectionState.done) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        if (s.hasError) {
+          return Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text('Couldn’t load your profile: ${errText(s.error!)}', textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: reload, child: const Text('Try again')),
+                ]),
+              ),
+            ),
+          );
+        }
         return s.data == null ? JoinPage(onDone: reload) : Shell(me: s.data!);
       },
     );
@@ -190,13 +239,14 @@ class _SignInState extends State<SignInPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Center(child: logo(context, s: 28)),
                 const SizedBox(height: 24),
-                Text('Sons and daughters of the soil, together.', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text(t('Sons and daughters of the soil, together.'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                const Text('No email or password needed. Just tell us your name.'),
+                Text(t('No email or password needed. Just tell us your name.')),
                 const SizedBox(height: 20),
-                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: const InputDecoration(labelText: 'Your name', border: OutlineInputBorder())),
+                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: InputDecoration(labelText: t('Your name'), border: const OutlineInputBorder())),
                 const SizedBox(height: 12),
-                FilledButton(onPressed: busy ? null : go, child: Text(busy ? 'Entering…' : 'Enter Dhartiputra')),
+                FilledButton(onPressed: busy ? null : go, child: Text(t(busy ? 'Entering…' : 'Enter Dhartiputra'))),
+                TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: false))), child: Text(t('Already saved your account? Sign in with email'))),
               ]),
             ),
           ),
@@ -293,6 +343,8 @@ class _ShellState extends State<Shell> {
   Future<void> _people() async {
     final r = await db.from('profiles').select();
     people = {for (final p in r) p['id'] as String: M.from(p)};
+    final b = await db.from('blocks').select('blocked');
+    blocked = {for (final x in b) x['blocked'] as String};
     if (mounted) setState(() {});
   }
   @override
@@ -312,6 +364,12 @@ class _ShellState extends State<Shell> {
               _unread();
             },
           ),
+          PopupMenuButton<String>(
+            tooltip: t('Language'),
+            icon: const Icon(Icons.translate),
+            onSelected: setLang,
+            itemBuilder: (_) => const [PopupMenuItem(value: 'en', child: Text('English')), PopupMenuItem(value: 'hi', child: Text('हिन्दी'))],
+          ),
           IconButton(tooltip: dark ? 'Switch to light mode' : 'Switch to dark mode', icon: Icon(dark ? Icons.light_mode : Icons.dark_mode), onPressed: () => themeMode.value = dark ? ThemeMode.light : ThemeMode.dark),
           Padding(padding: const EdgeInsets.only(left: 4, right: 12), child: InkWell(customBorder: const CircleBorder(), onTap: () => setState(() => i = 4), child: Avatar(me['name'], r: 16, photo: me['photo']))),
         ],
@@ -322,7 +380,7 @@ class _ShellState extends State<Shell> {
                 selectedIndex: i,
                 labelType: NavigationRailLabelType.all,
                 onDestinationSelected: (v) => setState(() => i = v),
-                destinations: [for (final d in dest) NavigationRailDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: Text(d.$1))],
+                destinations: [for (final d in dest) NavigationRailDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: Text(t(d.$1)))],
               ),
               const VerticalDivider(width: 1),
               Expanded(child: pages[i]),
@@ -330,7 +388,7 @@ class _ShellState extends State<Shell> {
           : pages[i],
       bottomNavigationBar: wide
           ? null
-          : NavigationBar(selectedIndex: i, onDestinationSelected: (v) => setState(() => i = v), destinations: [for (final d in dest) NavigationDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: d.$1)]),
+          : NavigationBar(selectedIndex: i, onDestinationSelected: (v) => setState(() => i = v), destinations: [for (final d in dest) NavigationDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: t(d.$1))]),
     );
   }
 }
@@ -516,7 +574,7 @@ class _HomeState extends State<HomePage> {
             Row(children: [
               Avatar(widget.me['name'], photo: widget.me['photo']),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: t, minLines: 1, maxLines: 5, decoration: InputDecoration(hintText: 'What’s on your mind, ${widget.me['name'].toString().split(' ').first}?', border: InputBorder.none))),
+              Expanded(child: TextField(controller: t, minLines: 1, maxLines: 5, decoration: InputDecoration(hintText: '${t('What’s on your mind')}, ${widget.me['name'].toString().split(' ').first}?', border: InputBorder.none))),
             ]),
             const Divider(),
             Row(children: [
@@ -525,7 +583,7 @@ class _HomeState extends State<HomePage> {
               const Spacer(),
               if (rooms.isNotEmpty) DropdownButton<String>(value: room, underline: const SizedBox(), items: [for (final r in rooms) DropdownMenuItem(value: r['id'] as String, child: Text(r['name']))], onChanged: (v) => setState(() => room = v)),
               const SizedBox(width: 8),
-              FilledButton(onPressed: busy ? null : _post, child: const Text('Post')),
+              FilledButton(onPressed: busy ? null : _post, child: Text(t('Post'))),
             ]),
           ]),
         ),
@@ -545,7 +603,7 @@ class _MembersState extends State<MembersPage> {
   String q = '';
   @override
   Widget build(BuildContext context) {
-    final l = people.values.where((p) => '${p['name']} ${p['role']} ${p['city']} ${(p['tags'] as List?)?.join(' ') ?? ''}'.toLowerCase().contains(q.toLowerCase())).toList()..sort((a, b) => a['name'].toString().compareTo(b['name'].toString()));
+    final l = people.values.where((p) => !blocked.contains(p['id']) && '${p['name']} ${p['role']} ${p['city']} ${(p['tags'] as List?)?.join(' ') ?? ''}'.toLowerCase().contains(q.toLowerCase())).toList()..sort((a, b) => a['name'].toString().compareTo(b['name'].toString()));
     return narrow(ListView(padding: const EdgeInsets.all(12), children: [
       TextField(onChanged: (v) => setState(() => q = v), decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search by name, work or city', border: OutlineInputBorder(borderRadius: BorderRadius.circular(30)))),
       for (final m in l)
@@ -558,7 +616,21 @@ class _MembersState extends State<MembersPage> {
               title: Text('${m['name']}${m['is_admin'] == true ? '  · Admin' : m['is_moderator'] == true ? '  · Moderator' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text('${m['role']} · ${m['city']}\n${m['bio']}'),
               isThreeLine: true,
-              trailing: m['id'] == widget.me['id'] ? null : IconButton(tooltip: 'Message privately', icon: const Icon(Icons.chat_bubble_outline), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, other: m)))),
+              trailing: m['id'] == widget.me['id']
+                  ? null
+                  : Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(tooltip: 'Message privately', icon: const Icon(Icons.chat_bubble_outline), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, other: m)))),
+                      PopupMenuButton<String>(
+                        tooltip: 'More',
+                        onSelected: (_) async {
+                          if (await confirm(context, 'Block ${m['name']}? You won’t see their posts or messages, and they can’t message you.')) {
+                            await setBlock(context, m['id'], true);
+                            setState(() {});
+                          }
+                        },
+                        itemBuilder: (_) => const [PopupMenuItem(value: 'block', child: Text('Block'))],
+                      ),
+                    ]),
             ),
           ),
         ),
@@ -733,7 +805,7 @@ class _ProfileState extends State<ProfilePage> {
           const SizedBox(height: 10),
           OutlinedButton.icon(
             icon: const Icon(Icons.edit_outlined),
-            label: const Text('Edit profile'),
+            label: Text(t('Edit profile')),
             onPressed: () async {
               final m = await Navigator.push<M>(context, MaterialPageRoute(builder: (_) => EditProfilePage(me: me)));
               if (m != null) widget.onChanged(m);
@@ -746,7 +818,24 @@ class _ProfileState extends State<ProfilePage> {
         ]),
       ),
       const SizedBox(height: 12),
-      OutlinedButton(onPressed: () async { if (await confirm(context, 'You joined without an email, so signing out means you can’t get this profile back. Sign out anyway?')) db.auth.signOut(); }, child: const Text('Sign out')),
+      if (db.auth.currentUser?.isAnonymous ?? false)
+        FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: true))), icon: const Icon(Icons.mail_outline), label: Text(t('Save my account'))),
+      TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedPage())), icon: const Icon(Icons.block), label: Text(t('Blocked members'))),
+      OutlinedButton(onPressed: () async { if (await confirm(context, 'If you haven’t saved your account with an email, signing out means you can’t get this profile back. Sign out anyway?')) db.auth.signOut(); }, child: Text(t('Sign out'))),
+      TextButton(
+        onPressed: () async {
+          if (!await confirm(context, 'Delete your account and everything you posted? This can’t be undone.')) return;
+          try {
+            await db.rpc('delete_my_account');
+            try {
+              await db.auth.signOut();
+            } catch (_) {}
+          } catch (e) {
+            if (mounted) toast(context, errText(e));
+          }
+        },
+        child: Text(t('Delete my account'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ),
     ]));
   }
 }
@@ -790,7 +879,7 @@ class _NotifState extends State<NotificationsPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
+      appBar: AppBar(title: Text(t('Notifications'))),
       body: narrow(!loaded
           ? const Center(child: CircularProgressIndicator())
           : items.isEmpty
@@ -945,7 +1034,7 @@ class _CommentsState extends State<CommentsSheet> {
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * .7,
           child: narrow(Column(children: [
-            Text('Comments', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text(t('Comments'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             Expanded(
               child: items.isEmpty
                   ? const Center(child: Text('No comments yet. Start the conversation.'))
@@ -1364,7 +1453,7 @@ class _ExploreState extends State<ExplorePage> {
   List<M> _suggested() {
     final mine = ((widget.me['tags'] as List?) ?? []).map((t) => t.toString().toLowerCase()).toSet();
     int score(M p) => ((p['tags'] as List?) ?? []).where((t) => mine.contains(t.toString().toLowerCase())).length;
-    final l = people.values.where((p) => p['id'] != widget.me['id']).toList()..sort((a, b) => score(b).compareTo(score(a)));
+    final l = people.values.where((p) => p['id'] != widget.me['id'] && !blocked.contains(p['id'])).toList()..sort((a, b) => score(b).compareTo(score(a)));
     return l.take(5).toList();
   }
   Widget _h(String t, {Widget? trailing}) => Padding(
@@ -1390,8 +1479,8 @@ class _ExploreState extends State<ExplorePage> {
           if (details.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(details)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            ChoiceChip(label: const Text('Going'), selected: my == 'going', onSelected: (_) => _rsvp(e, 'going', my)),
-            ChoiceChip(label: const Text('Maybe'), selected: my == 'maybe', onSelected: (_) => _rsvp(e, 'maybe', my)),
+            ChoiceChip(label: Text(t('Going')), selected: my == 'going', onSelected: (_) => _rsvp(e, 'going', my)),
+            ChoiceChip(label: Text(t('Maybe')), selected: my == 'maybe', onSelected: (_) => _rsvp(e, 'maybe', my)),
             Text('$going going · hosted by ${nameOf(e['created_by'])}', style: Theme.of(context).textTheme.bodySmall),
           ]),
         ]),
@@ -1400,13 +1489,13 @@ class _ExploreState extends State<ExplorePage> {
   }
   @override
   Widget build(BuildContext context) => narrow(ListView(padding: const EdgeInsets.all(12), children: [
-        _h('Upcoming events', trailing: FilledButton.tonalIcon(icon: const Icon(Icons.add), label: const Text('New event'), onPressed: () async {
+        _h(t('Upcoming events'), trailing: FilledButton.tonalIcon(icon: const Icon(Icons.add), label: Text(t('New event')), onPressed: () async {
           final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const CreateEventPage()));
           if (ok == true) _load();
         })),
         if (events.isEmpty) const Panel(child: Text('No upcoming events. Plan the first one.')),
         for (final e in events) _event(e),
-        _h('Suggested for you'),
+        _h(t('Suggested for you')),
         for (final m in _suggested())
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1420,14 +1509,14 @@ class _ExploreState extends State<ExplorePage> {
               ),
             ),
           ),
-        _h('Trending this week'),
+        _h(t('Trending this week')),
         if (trending.isEmpty) const Panel(child: Text('The most-liked posts of the week will show up here.')),
         for (final t in trending)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Panel(child: ListTile(contentPadding: EdgeInsets.zero, leading: Avatar(nameOf(t['author']), r: 20, photo: people[t['author']]?['photo']), title: Text((t['body'] ?? 'Photo post').toString(), maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: Text('${nameOf(t['author'])} · ${(t['likes'] as List).length} likes'))),
           ),
-        _h('Rooms'),
+        _h(t('Rooms')),
         Wrap(spacing: 8, runSpacing: 8, children: [for (final r in rooms) ActionChip(avatar: const Icon(Icons.tag, size: 18), label: Text(r['name']), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, room: r))))]),
         _h('Community'),
         OutlinedButton.icon(
@@ -1653,4 +1742,92 @@ class _RoomsTabState extends State<_RoomsTab> {
       for (final r in items!) ListTile(leading: const CircleAvatar(child: Text('#')), title: Text(r['name']), trailing: IconButton(tooltip: 'Delete room', icon: const Icon(Icons.delete_outline), onPressed: () => _del(r))),
     ]));
   }
+}
+
+class BlockedPage extends StatefulWidget {
+  const BlockedPage({super.key});
+  @override
+  State<BlockedPage> createState() => _BlockedState();
+}
+
+class _BlockedState extends State<BlockedPage> {
+  @override
+  Widget build(BuildContext context) {
+    final l = people.values.where((p) => blocked.contains(p['id'])).toList();
+    return Scaffold(
+      appBar: AppBar(title: Text(t('Blocked members'))),
+      body: narrow(l.isEmpty
+          ? const Center(child: Text('You haven’t blocked anyone.'))
+          : ListView(children: [
+              for (final p in l)
+                ListTile(
+                  leading: Avatar(p['name'], photo: p['photo']),
+                  title: Text(p['name']),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await setBlock(context, p['id'], false);
+                      setState(() {});
+                    },
+                    child: Text(t('Unblock')),
+                  ),
+                ),
+            ])),
+    );
+  }
+}
+
+/// link = true: attach an email to this (anonymous) account so it can be recovered.
+/// link = false: sign in to an account that was saved with an email earlier.
+class EmailCodePage extends StatefulWidget {
+  final bool link;
+  const EmailCodePage({required this.link, super.key});
+  @override
+  State<EmailCodePage> createState() => _EmailCodeState();
+}
+
+class _EmailCodeState extends State<EmailCodePage> {
+  final email = TextEditingController(), code = TextEditingController();
+  bool sent = false, busy = false;
+  Future<void> _send() async {
+    final e = email.text.trim();
+    if (!e.contains('@')) return toast(context, 'Enter a valid email address.');
+    setState(() => busy = true);
+    try {
+      if (widget.link) {
+        await db.auth.updateUser(UserAttributes(email: e));
+      } else {
+        await db.auth.signInWithOtp(email: e, shouldCreateUser: false);
+      }
+      if (mounted) setState(() => sent = true);
+    } catch (x) {
+      if (mounted) toast(context, errText(x));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+  Future<void> _verify() async {
+    setState(() => busy = true);
+    try {
+      await db.auth.verifyOTP(type: widget.link ? OtpType.emailChange : OtpType.email, email: email.text.trim(), token: code.text.trim());
+      if (mounted) {
+        toast(context, widget.link ? 'Your account is saved to this email.' : 'Welcome back!');
+        Navigator.pop(context);
+      }
+    } catch (x) {
+      if (mounted) {
+        toast(context, errText(x));
+        setState(() => busy = false);
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(widget.link ? 'Save your account' : 'Sign in with email')),
+        body: narrow(ListView(padding: const EdgeInsets.all(16), children: [
+          Text(widget.link ? 'Add an email so you can get back into this profile on a new phone or computer. We’ll send you a 6-digit code.' : 'Enter the email you saved earlier. We’ll send you a 6-digit code.'),
+          const SizedBox(height: 16),
+          field(email, 'Email'),
+          if (sent) field(code, '6-digit code'),
+          FilledButton(onPressed: busy ? null : (sent ? _verify : _send), child: Text(sent ? 'Confirm code' : 'Send code')),
+        ]), 460),
+      );
 }

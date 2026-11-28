@@ -2,7 +2,7 @@
 
 ## 1. Backend (5 minutes)
 1. Create a free project at supabase.com.
-2. SQL editor: run `supabase/schema.sql`, then `supabase/002_notifications.sql`, then `003_social.sql`, then `004_push_voice.sql`, then `005_roles_events.sql`, then `006_open_signup.sql`, then `007_no_signin.sql` (no sign-in: people just enter a name).
+2. SQL editor: run `supabase/schema.sql`, then `supabase/002_notifications.sql`, then `003_social.sql`, then `004_push_voice.sql`, then `005_roles_events.sql`, then `006_open_signup.sql`, then `007_no_signin.sql` (no sign-in: people just enter a name), then `008_fix_permissions.sql` (fixes "permission denied for table" errors), then `009_blocks_and_account.sql` (blocking and delete-my-account).
 3. Authentication > Sign In / Providers: turn ON "Allow anonymous sign-ins". (No email or password is used.)
 4. Copy Project URL and anon key (Settings > API).
 
@@ -47,3 +47,13 @@ Uses Supabase Realtime Broadcast (on by default, no SQL needed). It shows "typin
 2. Supabase > Authentication > Sign In / Providers: "Allow anonymous sign-ins" must be ON.
 3. Run `supabase/007_no_signin.sql` in the SQL editor.
 Note: with no email, the profile lives on that device. Clearing app data or uninstalling loses it.
+
+If you see "permission denied for table ...": run `supabase/008_fix_permissions.sql`.
+
+## Blocking, languages, account recovery, icon, store, clean-up
+- **Blocking:** Members > ⋮ > Block, or Profile > Blocked members to undo. Blocked people vanish from your feed and chats, and can't message you.
+- **Languages:** the translate button in the top bar switches English / हिन्दी. To add a language, add a map like `_hi` in main.dart and one line in the language menu.
+- **No passwords, so no password reset.** Instead: Profile > Save my account (adds an email). On a new device use "Sign in with email" on the first screen. In Supabase > Authentication > Email Templates, add `{{ .Token }}` to the "Magic Link" and "Change Email Address" templates so the email shows the 6-digit code. Supabase's built-in email sender is limited to a few emails an hour; add your own SMTP (Authentication > SMTP Settings) for real use.
+- **Icon and splash:** after `flutter create` run `dart run flutter_launcher_icons` and `dart run flutter_native_splash:create`. The art is in `assets/` (swap in your own logo, same file names). `.github/workflows/build.yml` already does this.
+- **Store pages:** see `store/listing.md` and `store/privacy-policy.md` (host the policy on a public page and paste its link in both stores).
+- **Storage clean-up:** `supabase functions deploy cleanup --no-verify-jwt`, then `supabase secrets set CLEANUP_SECRET=pick-a-long-random-text`, then run the schedule lines at the bottom of `009_blocks_and_account.sql`. It deletes expired stories and any story/reel file no post points to. Photos from deleted posts are not covered yet.
