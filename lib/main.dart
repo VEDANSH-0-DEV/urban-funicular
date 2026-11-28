@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -20,6 +19,10 @@ Map<String, M> people = {};
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (_url.isEmpty || _key.isEmpty) {
+    runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Supabase isn’t connected yet. Start the app with --dart-define=SUPABASE_URL=... and --dart-define=SUPABASE_ANON_KEY=... (see README).', textAlign: TextAlign.center))))));
+    return;
+  }
   await Supabase.initialize(url: _url, anonKey: _key);
   runApp(const DhartiputraApp());
 }
@@ -33,7 +36,7 @@ String ago(String iso) {
   return '${d.inDays}d';
 }
 void toast(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
-String errText(Object e) => e is PostgrestException ? e.message : e is AuthException ? e.message : 'Something went wrong. Check your connection and try again.';
+String errText(Object e) => e is String ? e : e is PostgrestException ? e.message : e is AuthException ? e.message : 'Something went wrong. Check your connection and try again.';
 Widget narrow(Widget w, [double max = 680]) => Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: max), child: w));
 
 ThemeData _theme(Brightness b) {
@@ -148,12 +151,18 @@ class SignInPage extends StatefulWidget {
 }
 
 class _SignInState extends State<SignInPage> {
-  final e = TextEditingController(), p = TextEditingController();
+  final e = TextEditingController(), p = TextEditingController(), who = TextEditingController();
   bool up = false, busy = false;
   Future<void> go() async {
     setState(() => busy = true);
     try {
-      up ? await db.auth.signUp(email: e.text.trim(), password: p.text) : await db.auth.signInWithPassword(email: e.text.trim(), password: p.text);
+      if (up) {
+        if (who.text.trim().isEmpty) throw 'Add your name to create an account.';
+        final res = await db.auth.signUp(email: e.text.trim(), password: p.text, data: {'name': who.text.trim()});
+        if (res.session == null && mounted) toast(context, 'Check your email to confirm your account, then sign in.');
+      } else {
+        await db.auth.signInWithPassword(email: e.text.trim(), password: p.text);
+      }
     } catch (x) {
       if (mounted) toast(context, errText(x));
     }
@@ -171,12 +180,13 @@ class _SignInState extends State<SignInPage> {
                 const SizedBox(height: 24),
                 Text('Sons and daughters of the soil, together.', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                const Text('An invite-only community. Create an account, then enter the code a member gave you.'),
+                const Text('A community for people who love the land. Sign in, or create an account to join.'),
                 const SizedBox(height: 20),
+                if (up) field(who, 'Full name'),
                 field(e, 'Email'),
                 field(p, 'Password', obscure: true),
                 FilledButton(onPressed: busy ? null : go, child: Text(up ? 'Create account' : 'Sign in')),
-                TextButton(onPressed: () => setState(() => up = !up), child: Text(up ? 'I already have an account' : 'I have an invite code')),
+                TextButton(onPressed: () => setState(() => up = !up), child: Text(up ? 'I already have an account' : 'New here? Create an account')),
               ]),
             ),
           ),
@@ -192,13 +202,13 @@ class JoinPage extends StatefulWidget {
 }
 
 class _JoinState extends State<JoinPage> {
-  final code = TextEditingController(), name = TextEditingController(), role = TextEditingController(), city = TextEditingController(), bio = TextEditingController();
+  final name = TextEditingController(), role = TextEditingController(), city = TextEditingController(), bio = TextEditingController();
   bool busy = false;
   Future<void> join() async {
-    if (name.text.trim().isEmpty || code.text.trim().isEmpty) return toast(context, 'Add your invite code and name.');
+    if (name.text.trim().isEmpty) return toast(context, 'Add your name.');
     setState(() => busy = true);
     try {
-      await db.rpc('join_with_invite', params: {'p_code': code.text, 'p_name': name.text, 'p_role': role.text, 'p_city': city.text, 'p_bio': bio.text});
+      await db.rpc('join_community', params: {'p_name': name.text, 'p_role': role.text, 'p_city': city.text, 'p_bio': bio.text});
       widget.onDone();
     } catch (x) {
       if (mounted) toast(context, errText(x));
@@ -215,9 +225,8 @@ class _JoinState extends State<JoinPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Center(child: logo(context, s: 28)),
                 const SizedBox(height: 20),
-                Text('Join with your invite', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text('Finish your profile', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 16),
-                field(code, 'Invite code'),
                 field(name, 'Full name'),
                 field(role, 'What you do (e.g. Farmer, Designer)'),
                 field(city, 'City or village'),
@@ -691,28 +700,6 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfileState extends State<ProfilePage> {
-  List<M> inv = [];
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-  Future<void> _load() async {
-    final r = await db.from('invites').select().eq('created_by', widget.me['id']).order('created_at');
-    if (mounted) setState(() => inv = r.map((e) => M.from(e)).toList());
-  }
-  Future<void> _new() async {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final rnd = Random.secure();
-    final code = 'DP-${List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join()}';
-    try {
-      await db.from('invites').insert({'code': code, 'created_by': widget.me['id']});
-      await _load();
-      if (mounted) toast(context, 'New invite code: $code');
-    } catch (_) {
-      if (mounted) toast(context, 'You have used all your invites.');
-    }
-  }
   @override
   Widget build(BuildContext context) {
     final me = widget.me;
@@ -739,16 +726,6 @@ class _ProfileState extends State<ProfilePage> {
             Padding(padding: const EdgeInsets.only(top: 8), child: Chip(label: Text(me['is_admin'] == true ? 'Admin' : 'Moderator'))),
             TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminPage(me: me))), icon: const Icon(Icons.admin_panel_settings_outlined), label: const Text('Admin tools')),
           ],
-        ]),
-      ),
-      const SizedBox(height: 12),
-      Panel(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Invite codes', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-          Text(me['is_admin'] == true ? 'As an admin you can create unlimited invites.' : 'Each member can invite up to 3 people.'),
-          for (final i in inv) ListTile(dense: true, contentPadding: EdgeInsets.zero, title: SelectableText(i['code']), trailing: Text(i['used_by'] == null ? 'Unused' : 'Used')),
-          const SizedBox(height: 6),
-          FilledButton.tonal(onPressed: _new, child: const Text('Create invite code')),
         ]),
       ),
       const SizedBox(height: 12),
@@ -789,7 +766,7 @@ class _NotifState extends State<NotificationsPage> {
         'comment' => 'commented on your post',
         'reel_comment' => 'commented on your reel',
         'message' => 'sent you a message',
-        'joined' => 'joined with your invite',
+        'joined' => 'joined Dhartiputra',
         _ => 'sent you a notification',
       };
   @override
@@ -1600,7 +1577,7 @@ class _MembersTabState extends State<_MembersTab> {
         ListTile(
           leading: Avatar(m['name'], photo: m['photo']),
           title: Text(m['name']),
-          subtitle: Text('${m['is_admin'] == true ? 'Admin' : m['is_moderator'] == true ? 'Moderator' : 'Member'} · ${m['invited_by'] == null ? 'founder invite' : 'invited by ${nameOf(m['invited_by'])}'}'),
+          subtitle: Text('${m['is_admin'] == true ? 'Admin' : m['is_moderator'] == true ? 'Moderator' : 'Member'} · ${m['city']}'),
           trailing: m['id'] == widget.me['id']
               ? null
               : PopupMenuButton<String>(
