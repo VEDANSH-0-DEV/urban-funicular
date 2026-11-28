@@ -85,8 +85,8 @@ jobs:
 
       - name: Build release Windows EXE
         run: |
-          flutter build windows --release \
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
+          flutter build windows --release `
+            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} `
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
 
       - name: Upload Windows build artifact
