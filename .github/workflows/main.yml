@@ -45,6 +45,16 @@ jobs:
                       p.write_text(txt)
           EOF
 
+      - name: Add Android permissions
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          t = p.read_text()
+          perms = "".join(f'    <uses-permission android:name="android.permission.{x}"/>\n' for x in ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH", "BLUETOOTH_CONNECT"] if x not in t)
+          p.write_text(t.replace("<application", perms + "    <application", 1))
+          EOF
+
       - name: Install dependencies
         run: flutter pub get
 
