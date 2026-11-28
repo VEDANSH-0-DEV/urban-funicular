@@ -112,8 +112,13 @@ class _AuthGateState extends State<AuthGate> {
   Future<M?> _load() async {
     final u = db.auth.currentUser;
     if (u == null) return null;
-    final r = await db.from('profiles').select().eq('id', u.id).maybeSingle();
-    return r == null ? null : M.from(r);
+    // The profile can take a moment to appear right after joining, so look a few times.
+    for (var i = 0; i < 4; i++) {
+      final r = await db.from('profiles').select().eq('id', u.id).maybeSingle();
+      if (r != null) return M.from(r);
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+    return null;
   }
   void reload() => setState(() => _me = _load());
   @override
@@ -213,7 +218,14 @@ class _JoinState extends State<JoinPage> {
     if (name.text.trim().isEmpty) return toast(context, 'Add your name.');
     setState(() => busy = true);
     try {
-      await db.from('profiles').insert({'id': db.auth.currentUser!.id, 'name': name.text.trim(), 'role': role.text.trim().isEmpty ? 'Member' : role.text.trim(), 'city': city.text.trim(), 'bio': bio.text.trim()});
+      final row = {'name': name.text.trim(), 'role': role.text.trim().isEmpty ? 'Member' : role.text.trim(), 'city': city.text.trim(), 'bio': bio.text.trim()};
+      final uid = db.auth.currentUser!.id;
+      try {
+        await db.from('profiles').insert({'id': uid, ...row});
+      } on PostgrestException catch (e) {
+        if (e.code != '23505') rethrow; // profile already exists: just save what was typed
+        await db.from('profiles').update(row).eq('id', uid);
+      }
       widget.onDone();
     } catch (x) {
       if (mounted) toast(context, errText(x));
