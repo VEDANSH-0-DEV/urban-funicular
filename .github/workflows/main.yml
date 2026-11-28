@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
+build-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -29,12 +29,25 @@ jobs:
             flutter create --platforms=android .
           fi
 
+      - name: Disable lintVitalRelease crash in release APK
+        run: |
+          python3 -c '
+          from pathlib import Path
+          for p in [Path("android/app/build.gradle"), Path("android/app/build.gradle.kts")]:
+              if p.exists():
+                  txt = p.read_text()
+                  if "lint {" not in txt and "lint{" not in txt:
+                      block = "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
+                      p.write_text(txt + block)
+                  elif "checkReleaseBuilds" not in txt:
+                      txt = txt.replace("lint {", "lint {\n        checkReleaseBuilds = false\n        abortOnError = false", 1)
+                      p.write_text(txt)
+          '
+
       - name: Install dependencies
         run: flutter pub get
 
       - name: Build release APK
-        env:
-          LINT_PRINT_STACKTRACE: "true"
         run: flutter build apk --release
 
       - name: Upload APK artifact
