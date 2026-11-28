@@ -2,11 +2,11 @@ name: Build APK and Windows EXE
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
 
 jobs:
-build-apk:
+  build-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -31,8 +31,9 @@ build-apk:
 
       - name: Disable lintVitalRelease crash in release APK
         run: |
-          python3 -c '
+          python3 - <<'EOF'
           from pathlib import Path
+
           for p in [Path("android/app/build.gradle"), Path("android/app/build.gradle.kts")]:
               if p.exists():
                   txt = p.read_text()
@@ -42,7 +43,7 @@ build-apk:
                   elif "checkReleaseBuilds" not in txt:
                       txt = txt.replace("lint {", "lint {\n        checkReleaseBuilds = false\n        abortOnError = false", 1)
                       p.write_text(txt)
-          '
+          EOF
 
       - name: Install dependencies
         run: flutter pub get
@@ -51,10 +52,11 @@ build-apk:
         run: flutter build apk --release
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
 
   build-windows:
     runs-on: windows-latest
@@ -67,9 +69,10 @@ build-apk:
         with:
           channel: stable
 
-      - name: Ensure Windows platform folder exists
+      - name: Enable Windows desktop and ensure platform folder exists
         shell: pwsh
         run: |
+          flutter config --enable-windows-desktop
           if (-not (Test-Path "windows")) {
             flutter create --platforms=windows .
           }
@@ -77,14 +80,12 @@ build-apk:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build Windows release
-        env:
-          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
-          CMAKE_ARGS: "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+      - name: Build release Windows EXE
         run: flutter build windows --release
 
       - name: Upload Windows build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-release
           path: build/windows/x64/runner/Release/
+          if-no-files-found: error
