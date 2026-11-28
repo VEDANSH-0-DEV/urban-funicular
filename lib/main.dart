@@ -128,7 +128,7 @@ class _AuthGateState extends State<AuthGate> {
   }
   @override
   Widget build(BuildContext context) {
-    if (db.auth.currentUser == null) return const SignInPage();
+    if (db.auth.currentUser == null) return SignInPage(onDone: reload);
     return FutureBuilder<M?>(
       future: _me,
       builder: (c, s) {
@@ -145,26 +145,33 @@ Widget field(TextEditingController c, String hint, {bool obscure = false, int li
     );
 
 class SignInPage extends StatefulWidget {
-  const SignInPage({super.key});
+  final VoidCallback onDone;
+  const SignInPage({required this.onDone, super.key});
   @override
   State<SignInPage> createState() => _SignInState();
 }
 
 class _SignInState extends State<SignInPage> {
-  final e = TextEditingController(), p = TextEditingController(), who = TextEditingController();
-  bool up = false, busy = false;
+  final who = TextEditingController();
+  bool busy = false;
   Future<void> go() async {
+    final n = who.text.trim();
+    if (n.isEmpty) return toast(context, 'Tell us your name to get started.');
     setState(() => busy = true);
     try {
-      if (up) {
-        if (who.text.trim().isEmpty) throw 'Add your name to create an account.';
-        final res = await db.auth.signUp(email: e.text.trim(), password: p.text, data: {'name': who.text.trim()});
-        if (res.session == null && mounted) toast(context, 'Check your email to confirm your account, then sign in.');
-      } else {
-        await db.auth.signInWithPassword(email: e.text.trim(), password: p.text);
+      final res = await db.auth.signInAnonymously(data: {'name': n});
+      final id = res.user?.id;
+      if (id != null) {
+        try {
+          await db.from('profiles').insert({'id': id, 'name': n});
+        } catch (_) {
+          // A profile may already exist; that is fine.
+        }
       }
+      widget.onDone();
     } catch (x) {
-      if (mounted) toast(context, errText(x));
+      final m = errText(x);
+      if (mounted) toast(context, m.toLowerCase().contains('anonymous') ? 'Anonymous sign-ins are switched off in Supabase. Turn on “Allow anonymous sign-ins” under Authentication → Sign In / Providers.' : m);
     }
     if (mounted) setState(() => busy = false);
   }
@@ -180,13 +187,11 @@ class _SignInState extends State<SignInPage> {
                 const SizedBox(height: 24),
                 Text('Sons and daughters of the soil, together.', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                const Text('A community for people who love the land. Sign in, or create an account to join.'),
+                const Text('No email or password needed. Just tell us your name.'),
                 const SizedBox(height: 20),
-                if (up) field(who, 'Full name'),
-                field(e, 'Email'),
-                field(p, 'Password', obscure: true),
-                FilledButton(onPressed: busy ? null : go, child: Text(up ? 'Create account' : 'Sign in')),
-                TextButton(onPressed: () => setState(() => up = !up), child: Text(up ? 'I already have an account' : 'New here? Create an account')),
+                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: const InputDecoration(labelText: 'Your name', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: busy ? null : go, child: Text(busy ? 'Entering…' : 'Enter Dhartiputra')),
               ]),
             ),
           ),
@@ -208,7 +213,7 @@ class _JoinState extends State<JoinPage> {
     if (name.text.trim().isEmpty) return toast(context, 'Add your name.');
     setState(() => busy = true);
     try {
-      await db.rpc('join_community', params: {'p_name': name.text, 'p_role': role.text, 'p_city': city.text, 'p_bio': bio.text});
+      await db.from('profiles').insert({'id': db.auth.currentUser!.id, 'name': name.text.trim(), 'role': role.text.trim().isEmpty ? 'Member' : role.text.trim(), 'city': city.text.trim(), 'bio': bio.text.trim()});
       widget.onDone();
     } catch (x) {
       if (mounted) toast(context, errText(x));
@@ -729,7 +734,7 @@ class _ProfileState extends State<ProfilePage> {
         ]),
       ),
       const SizedBox(height: 12),
-      OutlinedButton(onPressed: () => db.auth.signOut(), child: const Text('Sign out')),
+      OutlinedButton(onPressed: () async { if (await confirm(context, 'You joined without an email, so signing out means you can’t get this profile back. Sign out anyway?')) db.auth.signOut(); }, child: const Text('Sign out')),
     ]));
   }
 }
