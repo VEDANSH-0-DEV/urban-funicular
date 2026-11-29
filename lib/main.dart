@@ -1307,7 +1307,7 @@ class _CommentsState extends State<CommentsSheet> {
   String get _t => widget.reel ? 'reel_comments' : 'comments';
   String get _c => widget.reel ? 'reel_id' : 'post_id';
   List<M> items = [];
-  final t = TextEditingController();
+  final box = TextEditingController();
   RealtimeChannel? ch;
   @override
   void initState() {
@@ -1318,7 +1318,7 @@ class _CommentsState extends State<CommentsSheet> {
   @override
   void dispose() {
     if (ch != null) db.removeChannel(ch!);
-    t.dispose();
+    box.dispose();
     super.dispose();
   }
   Future<void> _load() async {
@@ -1326,9 +1326,9 @@ class _CommentsState extends State<CommentsSheet> {
     if (mounted) setState(() => items = r.map((e) => M.from(e)).toList());
   }
   Future<void> _send() async {
-    final b = t.text.trim();
+    final b = box.text.trim();
     if (b.isEmpty) return;
-    t.clear();
+    box.clear();
     try {
       await db.from(_t).insert({_c: widget.postId, 'body': b});
     } catch (e) {
@@ -1358,7 +1358,7 @@ class _CommentsState extends State<CommentsSheet> {
             Padding(
               padding: const EdgeInsets.all(10),
               child: Row(children: [
-                Expanded(child: TextField(controller: t, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: 'Write a comment', border: OutlineInputBorder(borderRadius: BorderRadius.circular(30)), contentPadding: const EdgeInsets.symmetric(horizontal: 18)))),
+                Expanded(child: TextField(controller: box, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: 'Write a comment', border: OutlineInputBorder(borderRadius: BorderRadius.circular(30)), contentPadding: const EdgeInsets.symmetric(horizontal: 18)))),
                 const SizedBox(width: 8),
                 IconButton.filled(tooltip: 'Send', icon: const Icon(Icons.send), onPressed: _send),
               ]),
@@ -1367,7 +1367,7 @@ class _CommentsState extends State<CommentsSheet> {
         ),
       );
 }
-
+                
 class StoryViewerPage extends StatefulWidget {
   final List<M> stories;
   const StoryViewerPage({required this.stories, super.key});
