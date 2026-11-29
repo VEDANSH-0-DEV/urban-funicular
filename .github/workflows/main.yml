@@ -23,11 +23,19 @@ jobs:
         with:
           channel: stable
 
-      - name: Ensure Android platform folder exists
+      - name: Create platform folders (adds missing ones only)
+        run: flutter create --platforms=android,ios,windows .
+
+      - name: Add Android permissions (internet, microphone for voice rooms)
         run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android .
-          fi
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          t = p.read_text()
+          names = ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH", "BLUETOOTH_CONNECT"]
+          perms = "".join(f'    <uses-permission android:name="android.permission.{x}"/>\n' for x in names if x not in t)
+          p.write_text(t.replace("<application", perms + "    <application", 1))
+          EOF
 
       - name: Disable lintVitalRelease crash in release APK
         run: |
@@ -45,18 +53,13 @@ jobs:
                       p.write_text(txt)
           EOF
 
-      - name: Add Android permissions
-        run: |
-          python3 - <<'EOF'
-          from pathlib import Path
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          t = p.read_text()
-          perms = "".join(f'    <uses-permission android:name="android.permission.{x}"/>\n' for x in ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH", "BLUETOOTH_CONNECT"] if x not in t)
-          p.write_text(t.replace("<application", perms + "    <application", 1))
-          EOF
-
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Generate app icon and splash screen
+        run: |
+          dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
 
       - name: Build release APK
         run: |
@@ -82,16 +85,17 @@ jobs:
         with:
           channel: stable
 
-      - name: Enable Windows desktop and ensure platform folder exists
+      - name: Enable Windows desktop and create platform folders
         shell: pwsh
         run: |
           flutter config --enable-windows-desktop
-          if (-not (Test-Path "windows")) {
-            flutter create --platforms=windows .
-          }
+          flutter create --platforms=android,ios,windows .
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Generate app icon
+        run: dart run flutter_launcher_icons
 
       - name: Build release Windows EXE
         env:
