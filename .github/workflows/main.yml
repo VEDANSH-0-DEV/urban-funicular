@@ -88,9 +88,14 @@ jobs:
 
       - name: Build release APK
         run: |
-          flutter build apk --release \
-            "--dart-define=SUPABASE_URL=$SUPABASE_URL" \
-            "--dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          for i in 1 2 3; do
+            flutter build apk --release \
+              "--dart-define=SUPABASE_URL=$SUPABASE_URL" \
+              "--dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY" && exit 0
+            echo "Attempt $i failed, retrying in 20s"
+            sleep 20
+          done
+          exit 1
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -120,7 +125,7 @@ jobs:
         shell: pwsh
         run: |
           flutter config --enable-windows-desktop
-          flutter create --platforms=windows .
+          flutter create --platforms=android,ios,windows .
 
       - name: Install dependencies
         run: flutter pub get
