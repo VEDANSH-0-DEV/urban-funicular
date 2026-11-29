@@ -6,7 +6,32 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Fast check first (about 1 minute). If the Dart code has an error it is listed here
+  # instead of being buried in a long Android or Windows build log.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Analyze the Dart code
+        shell: bash
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.txt
+
+      - name: Show only the errors
+        if: failure()
+        shell: bash
+        run: grep -E " error • " analyze.txt || tail -n 40 analyze.txt
+
   build-apk:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,7 +48,7 @@ jobs:
         with:
           channel: stable
 
-      - name: Create platform folders (adds missing ones only)
+      - name: Create platform folders (adds only the missing ones)
         run: flutter create --platforms=android,ios,windows .
 
       - name: Add Android permissions (internet, microphone for voice rooms)
@@ -37,20 +62,23 @@ jobs:
           p.write_text(t.replace("<application", perms + "    <application", 1))
           EOF
 
-      - name: Disable lintVitalRelease crash in release APK
+      - name: Android build settings (min SDK 23 for voice rooms, no R8 crashes, no lint crashes)
         run: |
           python3 - <<'EOF'
+          import re
           from pathlib import Path
 
-          for p in [Path("android/app/build.gradle"), Path("android/app/build.gradle.kts")]:
-              if p.exists():
-                  txt = p.read_text()
-                  if "lint {" not in txt and "lint{" not in txt:
-                      block = "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
-                      p.write_text(txt + block)
-                  elif "checkReleaseBuilds" not in txt:
-                      txt = txt.replace("lint {", "lint {\n        checkReleaseBuilds = false\n        abortOnError = false", 1)
-                      p.write_text(txt)
+          for p in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]:
+              if not p.exists():
+                  continue
+              kts = p.suffix == ".kts"
+              t = p.read_text()
+              t = re.sub(r"minSdk(Version)?\s*=?\s*flutter\.minSdkVersion", "minSdk = 23" if kts else "minSdkVersion 23", t)
+              if kts:
+                  extra = "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n    buildTypes {\n        release {\n            isMinifyEnabled = false\n            isShrinkResources = false\n        }\n    }\n}\n"
+              else:
+                  extra = "\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n    buildTypes {\n        release {\n            minifyEnabled false\n            shrinkResources false\n        }\n    }\n}\n"
+              p.write_text(t + extra)
           EOF
 
       - name: Install dependencies
@@ -62,10 +90,16 @@ jobs:
           dart run flutter_native_splash:create
 
       - name: Build release APK
+        shell: bash
         run: |
           flutter build apk --release \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} 2>&1 | tee build.log
+
+      - name: Show the real error if the build failed
+        if: failure()
+        shell: bash
+        run: grep -nE "What went wrong|error:|Error:|Execution failed|Could not|Missing class|FAILURE" -A4 build.log | head -n 80
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
@@ -75,6 +109,7 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    needs: check
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -98,12 +133,18 @@ jobs:
         run: dart run flutter_launcher_icons
 
       - name: Build release Windows EXE
+        shell: pwsh
         env:
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           flutter build windows --release `
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} `
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} | Tee-Object -FilePath build.log
+
+      - name: Show the real error if the build failed
+        if: failure()
+        shell: pwsh
+        run: Select-String -Path build.log -Pattern "error" | Select-Object -First 30 | ForEach-Object { $_.Line }
 
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v7
