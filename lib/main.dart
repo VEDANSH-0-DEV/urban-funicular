@@ -16,6 +16,7 @@ import 'package:video_player/video_player.dart';
 typedef M = Map<String, dynamic>;
 const _url = String.fromEnvironment('SUPABASE_URL');
 const _key = String.fromEnvironment('SUPABASE_ANON_KEY');
+const _redirect = 'io.supabase.dhartiputra://login-callback/';
 SupabaseClient get db => Supabase.instance.client;
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
 Map<String, M> people = {};
@@ -32,6 +33,10 @@ const _hi = {
   'Comments': 'टिप्पणियाँ', 'Upcoming events': 'आने वाले कार्यक्रम', 'New event': 'नया कार्यक्रम',
   'Suggested for you': 'आपके लिए सुझाव', 'Trending this week': 'इस हफ़्ते चर्चा में', 'Rooms': 'कमरे',
   'Members': 'सदस्य', 'Going': 'आऊँगा', 'Maybe': 'शायद', 'Save my account': 'मेरा खाता सहेजें', 'Delete my account': 'मेरा खाता हटाएँ',
+  'Sign in to join your community.': 'अपने समुदाय से जुड़ने के लिए साइन इन करें।', 'Continue with Google': 'Google से जारी रखें', 'Opening Google…': 'Google खुल रहा है…',
+  'or': 'या', 'Email address': 'ईमेल पता', 'Send code': 'कोड भेजें', 'Confirm code': 'कोड की पुष्टि करें', 'Change email': 'ईमेल बदलें',
+  'Resend code': 'कोड दोबारा भेजें', 'Please wait…': 'कृपया प्रतीक्षा करें…', '6-digit code': '6 अंकों का कोड',
+  'Filters': 'फ़िल्टर', 'Sort': 'क्रमबद्ध करें', 'Reset': 'रीसेट', 'Clear filters': 'फ़िल्टर हटाएँ', 'Report': 'रिपोर्ट करें', 'Block': 'ब्लॉक करें', 'Send report': 'रिपोर्ट भेजें',
 };
 String tr(String k) => lang.value == 'hi' ? (_hi[k] ?? k) : k;
 Future<void> setLang(String v) async {
@@ -91,13 +96,26 @@ ThemeData _theme(Brightness b) {
     surface: dark ? const Color(0xFF211916) : Colors.white,
   );
   final base = GoogleFonts.figtreeTextTheme(ThemeData(brightness: b).textTheme);
-  TextStyle? disp(TextStyle? t) => GoogleFonts.getFont('Bricolage Grotesque', textStyle: t, fontWeight: FontWeight.w800);
+  TextStyle? disp(TextStyle? t, double size) => GoogleFonts.getFont('Bricolage Grotesque', textStyle: t, fontSize: size, fontWeight: FontWeight.w800, height: 1.15);
+  TextStyle? sans(TextStyle? t, double size, FontWeight w, double h) => t?.copyWith(fontSize: size, fontWeight: w, height: h);
+  final text = base.copyWith(
+    headlineMedium: disp(base.headlineMedium, 28),
+    headlineSmall: disp(base.headlineSmall, 22),
+    titleLarge: disp(base.titleLarge, 20),
+    titleMedium: sans(base.titleMedium, 16, FontWeight.w700, 1.35),
+    titleSmall: sans(base.titleSmall, 14, FontWeight.w700, 1.35),
+    bodyLarge: sans(base.bodyLarge, 16, FontWeight.w400, 1.45),
+    bodyMedium: sans(base.bodyMedium, 14, FontWeight.w400, 1.45),
+    bodySmall: sans(base.bodySmall, 12, FontWeight.w400, 1.35),
+    labelLarge: sans(base.labelLarge, 14, FontWeight.w700, 1.3),
+    labelMedium: sans(base.labelMedium, 12, FontWeight.w700, 1.3),
+  );
   return ThemeData(
     useMaterial3: true,
     colorScheme: cs,
     scaffoldBackgroundColor: dark ? const Color(0xFF15100E) : const Color(0xFFFBF5F0),
-    textTheme: base.copyWith(headlineSmall: disp(base.headlineSmall), headlineMedium: disp(base.headlineMedium), titleLarge: disp(base.titleLarge)),
-    appBarTheme: const AppBarTheme(backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0, centerTitle: false),
+    textTheme: text,
+    appBarTheme: AppBarTheme(backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge?.copyWith(color: cs.onSurface)),
     navigationBarTheme: NavigationBarThemeData(backgroundColor: cs.surface, indicatorColor: red.withOpacity(.16), height: 68, surfaceTintColor: Colors.transparent),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14))),
     chipTheme: const ChipThemeData(shape: StadiumBorder(), side: BorderSide.none),
@@ -229,52 +247,151 @@ class SignInPage extends StatefulWidget {
 }
 
 class _SignInState extends State<SignInPage> {
-  final who = TextEditingController();
-  bool busy = false;
-  Future<void> go() async {
-    final n = who.text.trim();
-    if (n.isEmpty) return toast(context, 'Tell us your name to get started.');
+  final email = TextEditingController(), code = TextEditingController();
+  bool sent = false, busy = false, googleBusy = false;
+  int wait = 0;
+  Timer? timer;
+  bool get canGoogle => Platform.isAndroid || Platform.isIOS;
+  @override
+  void dispose() {
+    timer?.cancel();
+    email.dispose();
+    code.dispose();
+    super.dispose();
+  }
+  void _cooldown() {
+    timer?.cancel();
+    setState(() => wait = 30);
+    timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      setState(() => wait--);
+      if (wait <= 0) t.cancel();
+    });
+  }
+  String _msg(Object x) {
+    final m = errText(x), l = m.toLowerCase();
+    if (l.contains('rate limit')) return 'Too many attempts. Please wait a few minutes and try again.';
+    if (l.contains('token')) return 'That code isn’t right or has expired. Request a new one.';
+    return m;
+  }
+  Future<void> google() async {
+    setState(() => googleBusy = true);
+    try {
+      await db.auth.signInWithOAuth(OAuthProvider.google, redirectTo: _redirect, authScreenLaunchMode: LaunchMode.externalApplication);
+    } catch (x) {
+      if (mounted) toast(context, _msg(x));
+    }
+    if (mounted) setState(() => googleBusy = false);
+  }
+  Future<void> send() async {
+    final e = email.text.trim();
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e)) return toast(context, 'Enter a valid email address.');
     setState(() => busy = true);
     try {
-      final res = await db.auth.signInAnonymously(data: {'name': n});
-      final id = res.user?.id;
-      if (id != null) {
-        try {
-          await db.from('profiles').insert({'id': id, 'name': n});
-        } catch (_) {
-          // A profile may already exist; that is fine.
-        }
+      await db.auth.signInWithOtp(email: e, shouldCreateUser: true);
+      if (mounted) {
+        setState(() => sent = true);
+        _cooldown();
       }
+    } catch (x) {
+      if (mounted) toast(context, _msg(x));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+  Future<void> verify() async {
+    final c = code.text.trim();
+    if (c.length < 6) return toast(context, 'Enter the 6-digit code from your email.');
+    setState(() => busy = true);
+    try {
+      await db.auth.verifyOTP(type: OtpType.email, email: email.text.trim(), token: c);
       widget.onDone();
     } catch (x) {
-      final m = errText(x);
-      if (mounted) toast(context, m.toLowerCase().contains('anonymous') ? 'Anonymous sign-ins are switched off in Supabase. Turn on “Allow anonymous sign-ins” under Authentication → Sign In / Providers.' : m);
+      if (mounted) toast(context, _msg(x));
     }
     if (mounted) setState(() => busy = false);
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Center(child: logo(context, s: 28)),
-                const SizedBox(height: 24),
-                Text(tr('Sons and daughters of the soil, together.'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Text(tr('No email or password needed. Just tell us your name.')),
-                const SizedBox(height: 20),
-                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: InputDecoration(filled: true, border: softBorder, labelText: tr('Your name'))),
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme, tt = Theme.of(context).textTheme;
+    final muted = tt.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(child: logo(context, s: 28)),
+              const SizedBox(height: 24),
+              Text(tr('Sons and daughters of the soil, together.'), style: tt.headlineSmall),
+              const SizedBox(height: 6),
+              Text(tr('Sign in to join your community.'), style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: 24),
+              if (canGoogle) ...[
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: googleBusy || busy ? null : google,
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Text('G', style: display(20, color: cs.primary)),
+                    const SizedBox(width: 12),
+                    Text(tr(googleBusy ? 'Opening Google…' : 'Continue with Google')),
+                  ]),
+                ),
+                const SizedBox(height: 16),
+                Row(children: [
+                  const Expanded(child: Divider()),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(tr('or'), style: muted)),
+                  const Expanded(child: Divider()),
+                ]),
+                const SizedBox(height: 16),
+              ],
+              TextField(
+                controller: email,
+                enabled: !sent,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                onSubmitted: (_) => send(),
+                decoration: InputDecoration(filled: true, border: softBorder, labelText: tr('Email address')),
+              ),
+              const SizedBox(height: 12),
+              if (sent) ...[
+                Text('We sent a code to ${email.text.trim()}. Enter it below.', style: muted),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: code,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  maxLength: 10,
+                  onSubmitted: (_) => verify(),
+                  decoration: InputDecoration(filled: true, border: softBorder, labelText: tr('6-digit code'), counterText: ''),
+                ),
                 const SizedBox(height: 12),
-                FilledButton(onPressed: busy ? null : go, child: Text(tr(busy ? 'Entering…' : 'Enter Dhartiputra'))),
-                TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: false))), child: Text(tr('Already saved your account? Sign in with email'))),
-              ]),
-            ),
+              ],
+              FilledButton(onPressed: busy || googleBusy ? null : (sent ? verify : send), child: Text(tr(busy ? 'Please wait…' : sent ? 'Confirm code' : 'Send code'))),
+              if (sent)
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () {
+                            timer?.cancel();
+                            setState(() {
+                              sent = false;
+                              wait = 0;
+                              code.clear();
+                            });
+                          },
+                    child: Text(tr('Change email')),
+                  ),
+                  TextButton(onPressed: busy || wait > 0 ? null : send, child: Text(wait > 0 ? 'Resend in ${wait}s' : tr('Resend code'))),
+                ]),
+            ]),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class JoinPage extends StatefulWidget {
@@ -315,7 +432,7 @@ class _JoinState extends State<JoinPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Center(child: logo(context, s: 28)),
                 const SizedBox(height: 20),
-                Text('Finish your profile', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text('Finish your profile', style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 16),
                 field(name, 'Full name'),
                 field(role, 'What you do (e.g. Farmer, Designer)'),
@@ -520,7 +637,7 @@ class _HomeState extends State<HomePage> {
       await db.storage.from('media').uploadBinary(path, await x.readAsBytes(), fileOptions: const FileOptions(contentType: 'image/jpeg'));
       await db.from('stories').insert({'media_url': db.storage.from('media').getPublicUrl(path)});
       await _loadStories();
-      if (mounted) toast(context, 'Story shared for 24 hours');
+      if (mounted) toast(context, 'Story shared for 24 hours.');
     } catch (e) {
       if (mounted) toast(context, errText(e));
     }
@@ -641,7 +758,7 @@ class _HomeState extends State<HomePage> {
               ],
             ),
           ]),
-          if ((p['body'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(p['body'], style: const TextStyle(fontSize: 16))),
+          if ((p['body'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(p['body'], style: Theme.of(context).textTheme.bodyLarge)),
           if (p['media_url'] != null) Padding(padding: const EdgeInsets.only(top: 10), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(p['media_url'], fit: BoxFit.cover, width: double.infinity))),
           const SizedBox(height: 4),
           Row(children: [
@@ -743,6 +860,227 @@ class Tag extends StatelessWidget {
   }
 }
 
+enum MemberSort { nameAsc, nameDesc, ageAsc, ageDesc, newest }
+
+const memberSortLabels = {
+  MemberSort.nameAsc: 'Name, A to Z',
+  MemberSort.nameDesc: 'Name, Z to A',
+  MemberSort.ageAsc: 'Age, youngest first',
+  MemberSort.ageDesc: 'Age, oldest first',
+  MemberSort.newest: 'Recently joined',
+};
+
+String normText(dynamic v) => (v ?? '').toString().trim().toLowerCase();
+
+String niceText(String v) => v.trim().split(RegExp(r'\s+')).map((w) => w.isEmpty ? w : w[0].toUpperCase() + w.substring(1).toLowerCase()).join(' ');
+
+Map<String, String> labelMap(Iterable<M> all, List<String> fields) {
+  final out = <String, String>{};
+  for (final p in all) {
+    for (final f in fields) {
+      final raw = _s(p[f]);
+      if (raw != null) out.putIfAbsent(normText(raw), () => raw == raw.toLowerCase() ? niceText(raw) : raw);
+    }
+  }
+  return out;
+}
+
+List<(String, String, int)> facet(Iterable<M> all, List<String> fields, {Set<String> skip = const {}}) {
+  final labels = labelMap(all, fields);
+  final counts = <String, int>{};
+  for (final p in all) {
+    final seen = <String>{};
+    for (final f in fields) {
+      final k = normText(p[f]);
+      if (k.isEmpty || skip.contains(k) || !seen.add(k)) continue;
+      counts[k] = (counts[k] ?? 0) + 1;
+    }
+  }
+  final out = [for (final k in counts.keys) (k, labels[k] ?? niceText(k), counts[k]!)];
+  out.sort((a, b) => b.$3 != a.$3 ? b.$3.compareTo(a.$3) : a.$2.compareTo(b.$2));
+  return out;
+}
+
+class MemberFilter {
+  Set<String> genders = {}, gotras = {}, states = {}, nativeCities = {}, cities = {}, occupations = {};
+  RangeValues? age;
+  int joinedDays = 0;
+  bool hasMobile = false, hasWhatsapp = false, hasEmail = false, hasPhoto = false, staffOnly = false;
+  int get count =>
+      [genders, gotras, states, nativeCities, cities, occupations].where((s) => s.isNotEmpty).length +
+      (age != null ? 1 : 0) +
+      (joinedDays > 0 ? 1 : 0) +
+      [hasMobile, hasWhatsapp, hasEmail, hasPhoto, staffOnly].where((b) => b).length;
+  bool get any => count > 0;
+  MemberFilter copy() => MemberFilter()
+    ..genders = {...genders}
+    ..gotras = {...gotras}
+    ..states = {...states}
+    ..nativeCities = {...nativeCities}
+    ..cities = {...cities}
+    ..occupations = {...occupations}
+    ..age = age
+    ..joinedDays = joinedDays
+    ..hasMobile = hasMobile
+    ..hasWhatsapp = hasWhatsapp
+    ..hasEmail = hasEmail
+    ..hasPhoto = hasPhoto
+    ..staffOnly = staffOnly;
+  bool matches(M p) {
+    if (genders.isNotEmpty && !genders.contains(normText(p['gender']))) return false;
+    if (gotras.isNotEmpty && !gotras.contains(normText(p['gotra']))) return false;
+    if (states.isNotEmpty && !states.contains(normText(p['native_state']))) return false;
+    if (nativeCities.isNotEmpty && !nativeCities.contains(normText(p['native_city']))) return false;
+    if (cities.isNotEmpty && !cities.contains(normText(p['city'])) && !cities.contains(normText(p['work_city']))) return false;
+    if (occupations.isNotEmpty && !occupations.contains(normText(p['role']))) return false;
+    final r = age;
+    if (r != null) {
+      final a = ageOf(p);
+      if (a == null || a < r.start.round() || a > r.end.round()) return false;
+    }
+    if (hasMobile && _s(p['mobile']) == null) return false;
+    if (hasWhatsapp && _s(p['whatsapp']) == null) return false;
+    if (hasEmail && _s(p['contact_email']) == null) return false;
+    if (hasPhoto && _s(p['photo']) == null) return false;
+    if (staffOnly && p['is_admin'] != true && p['is_moderator'] != true) return false;
+    if (joinedDays > 0) {
+      final d = DateTime.tryParse((p['created_at'] ?? '').toString());
+      if (d == null || DateTime.now().difference(d).inDays > joinedDays) return false;
+    }
+    return true;
+  }
+}
+
+class _ChipGroup extends StatefulWidget {
+  final List<(String, String, int)> options;
+  final Set<String> selected;
+  final VoidCallback onChanged;
+  const _ChipGroup({required this.options, required this.selected, required this.onChanged});
+  @override
+  State<_ChipGroup> createState() => _ChipGroupState();
+}
+
+class _ChipGroupState extends State<_ChipGroup> {
+  bool open = false;
+  @override
+  Widget build(BuildContext context) {
+    final o = widget.options, s = widget.selected;
+    final shown = open ? o : [...o.take(10), ...o.skip(10).where((x) => s.contains(x.$1))];
+    return Wrap(spacing: 8, runSpacing: 4, children: [
+      for (final x in shown)
+        FilterChip(
+          label: Text('${x.$2} (${x.$3})'),
+          selected: s.contains(x.$1),
+          onSelected: (v) {
+            if (v) {
+              s.add(x.$1);
+            } else {
+              s.remove(x.$1);
+            }
+            widget.onChanged();
+          },
+        ),
+      if (o.length > 10) ActionChip(label: Text(open ? 'Show fewer' : 'Show all ${o.length}'), onPressed: () => setState(() => open = !open)),
+    ]);
+  }
+}
+
+class MemberFilterSheet extends StatefulWidget {
+  final List<M> all;
+  final MemberFilter start;
+  const MemberFilterSheet({required this.all, required this.start, super.key});
+  @override
+  State<MemberFilterSheet> createState() => _MemberFilterSheetState();
+}
+
+class _MemberFilterSheetState extends State<MemberFilterSheet> {
+  late MemberFilter f = widget.start.copy();
+  late final genders = facet(widget.all, const ['gender']);
+  late final gotras = facet(widget.all, const ['gotra']);
+  late final states = facet(widget.all, const ['native_state']);
+  late final nativeCities = facet(widget.all, const ['native_city']);
+  late final cities = facet(widget.all, const ['city', 'work_city']);
+  late final roles = facet(widget.all, const ['role'], skip: const {'member'});
+  late final ages = widget.all.map(ageOf).whereType<int>().toList();
+  Widget _section(String title, Widget child) => Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          child,
+        ]),
+      );
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final matches = widget.all.where(f.matches).length;
+    final lo = ages.isEmpty ? 0.0 : ages.reduce((a, b) => a < b ? a : b).toDouble();
+    final hi = ages.isEmpty ? 0.0 : ages.reduce((a, b) => a > b ? a : b).toDouble();
+    final cur = f.age ?? RangeValues(lo, hi);
+    final r = RangeValues(cur.start.clamp(lo, hi).toDouble(), cur.end.clamp(lo, hi).toDouble());
+    void refresh() => setState(() {});
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+        child: Row(children: [
+          Expanded(child: Text(tr('Filters'), style: tt.titleLarge)),
+          TextButton(onPressed: f.any ? () => setState(() => f = MemberFilter()) : null, child: Text(tr('Reset'))),
+        ]),
+      ),
+      const Divider(height: 1),
+      Expanded(
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 16), children: [
+          if (genders.isNotEmpty) _section('Gender', _ChipGroup(options: genders, selected: f.genders, onChanged: refresh)),
+          if (ages.length > 1 && hi > lo)
+            _section(
+              f.age == null ? 'Age' : 'Age: ${r.start.round()} to ${r.end.round()} years',
+              RangeSlider(
+                values: r,
+                min: lo,
+                max: hi,
+                divisions: (hi - lo).round(),
+                labels: RangeLabels('${r.start.round()}', '${r.end.round()}'),
+                onChanged: (v) => setState(() => f.age = (v.start <= lo && v.end >= hi) ? null : v),
+              ),
+            ),
+          if (gotras.isNotEmpty) _section('Gotra', _ChipGroup(options: gotras, selected: f.gotras, onChanged: refresh)),
+          if (states.isNotEmpty) _section('Native state', _ChipGroup(options: states, selected: f.states, onChanged: refresh)),
+          if (nativeCities.isNotEmpty) _section('Native city', _ChipGroup(options: nativeCities, selected: f.nativeCities, onChanged: refresh)),
+          if (cities.isNotEmpty) _section('Current or work city', _ChipGroup(options: cities, selected: f.cities, onChanged: refresh)),
+          if (roles.isNotEmpty) _section('Occupation', _ChipGroup(options: roles, selected: f.occupations, onChanged: refresh)),
+          _section(
+            'Joined',
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final d in const [(0, 'Any time'), (7, 'Last 7 days'), (30, 'Last 30 days'), (90, 'Last 90 days')])
+                ChoiceChip(label: Text(d.$2), selected: f.joinedDays == d.$1, onSelected: (_) => setState(() => f.joinedDays = d.$1)),
+            ]),
+          ),
+          _section(
+            'Contact details',
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              FilterChip(label: const Text('Has mobile'), selected: f.hasMobile, onSelected: (v) => setState(() => f.hasMobile = v)),
+              FilterChip(label: const Text('Has WhatsApp'), selected: f.hasWhatsapp, onSelected: (v) => setState(() => f.hasWhatsapp = v)),
+              FilterChip(label: const Text('Has email'), selected: f.hasEmail, onSelected: (v) => setState(() => f.hasEmail = v)),
+              FilterChip(label: const Text('Has photo'), selected: f.hasPhoto, onSelected: (v) => setState(() => f.hasPhoto = v)),
+            ]),
+          ),
+          _section('Community role', FilterChip(label: const Text('Admins and moderators only'), selected: f.staffOnly, onSelected: (v) => setState(() => f.staffOnly = v))),
+        ]),
+      ),
+      SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton(onPressed: () => Navigator.pop(context, f), child: Text(matches == 1 ? 'Show 1 member' : 'Show $matches members')),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
 class MembersPage extends StatefulWidget {
   final M me;
   const MembersPage({required this.me, super.key});
@@ -752,6 +1090,8 @@ class MembersPage extends StatefulWidget {
 
 class _MembersState extends State<MembersPage> {
   String q = '', by = 'All';
+  MemberSort sort = MemberSort.nameAsc;
+  MemberFilter filter = MemberFilter();
   static const fields = ['All', 'Name', 'Gotra', 'City', 'Mobile'];
   Future<void> _refresh() async {
     final r = await db.from('profiles').select();
@@ -765,19 +1105,78 @@ class _MembersState extends State<MembersPage> {
         'Mobile' => '${p['mobile']} ${p['whatsapp']}',
         _ => '${p['name']} ${p['role']} ${p['gotra']} ${p['city']} ${p['native_city']} ${p['native_state']} ${p['work_city']} ${p['mobile']} ${(p['tags'] as List?)?.join(' ') ?? ''}',
       };
+  int _cmp(M a, M b) {
+    int name() => a['name'].toString().toLowerCase().compareTo(b['name'].toString().toLowerCase());
+    final x = ageOf(a), y = ageOf(b);
+    return switch (sort) {
+      MemberSort.nameDesc => -name(),
+      MemberSort.ageAsc => x == null ? (y == null ? name() : 1) : y == null ? -1 : (x != y ? x.compareTo(y) : name()),
+      MemberSort.ageDesc => x == null ? (y == null ? name() : 1) : y == null ? -1 : (x != y ? y.compareTo(x) : name()),
+      MemberSort.newest => '${b['created_at']}'.compareTo('${a['created_at']}'),
+      _ => name(),
+    };
+  }
+  Future<void> _openFilters(List<M> all) async {
+    final r = await showModalBottomSheet<MemberFilter>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => FractionallySizedBox(heightFactor: .92, child: MemberFilterSheet(all: all, start: filter)),
+    );
+    if (r != null) setState(() => filter = r);
+  }
+  List<(String, VoidCallback)> _active(Map<String, String> lab) {
+    final f = filter, a = f.age;
+    String name(String k) => lab[k] ?? niceText(k);
+    return [
+      for (final k in f.genders) (name(k), () => f.genders.remove(k)),
+      for (final k in f.gotras) ('Gotra: ${name(k)}', () => f.gotras.remove(k)),
+      for (final k in f.states) ('State: ${name(k)}', () => f.states.remove(k)),
+      for (final k in f.nativeCities) ('Native city: ${name(k)}', () => f.nativeCities.remove(k)),
+      for (final k in f.cities) ('City: ${name(k)}', () => f.cities.remove(k)),
+      for (final k in f.occupations) ('Occupation: ${name(k)}', () => f.occupations.remove(k)),
+      if (a != null) ('Age ${a.start.round()} to ${a.end.round()}', () => f.age = null),
+      if (f.joinedDays > 0) ('Joined in the last ${f.joinedDays} days', () => f.joinedDays = 0),
+      if (f.hasMobile) ('Has mobile', () => f.hasMobile = false),
+      if (f.hasWhatsapp) ('Has WhatsApp', () => f.hasWhatsapp = false),
+      if (f.hasEmail) ('Has email', () => f.hasEmail = false),
+      if (f.hasPhoto) ('Has photo', () => f.hasPhoto = false),
+      if (f.staffOnly) ('Admins and moderators', () => f.staffOnly = false),
+    ];
+  }
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final l = people.values.where((p) => !blocked.contains(p['id']) && _hay(p).toLowerCase().contains(q.trim().toLowerCase())).toList()..sort((a, b) => a['name'].toString().toLowerCase().compareTo(b['name'].toString().toLowerCase()));
+    final cs = Theme.of(context).colorScheme, tt = Theme.of(context).textTheme;
+    final all = people.values.where((p) => !blocked.contains(p['id'])).toList();
+    final labels = labelMap(all, const ['gotra', 'native_state', 'native_city', 'city', 'work_city', 'role', 'gender']);
+    final l = all.where((p) => filter.matches(p) && _hay(p).toLowerCase().contains(q.trim().toLowerCase())).toList()..sort(_cmp);
+    final active = _active(labels);
     return narrow(RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
         Row(children: [
-          Expanded(child: Text(tr('Members'), style: Theme.of(context).textTheme.headlineSmall)),
+          Expanded(child: Text(tr('Members'), style: tt.headlineSmall)),
           Tag('${l.length} ${l.length == 1 ? 'member' : 'members'}', icon: Icons.groups_outlined),
         ]),
         const SizedBox(height: 12),
-        TextField(onChanged: (v) => setState(() => q = v), decoration: InputDecoration(filled: true, border: softBorder, prefixIcon: const Icon(Icons.search), hintText: by == 'All' ? 'Search name, gotra, city, mobile…' : 'Search by ${by.toLowerCase()}')),
+        Row(children: [
+          Expanded(child: TextField(onChanged: (v) => setState(() => q = v), decoration: InputDecoration(filled: true, border: softBorder, prefixIcon: const Icon(Icons.search), hintText: by == 'All' ? 'Search name, gotra, city, mobile…' : 'Search by ${by.toLowerCase()}'))),
+          const SizedBox(width: 6),
+          PopupMenuButton<MemberSort>(
+            tooltip: tr('Sort'),
+            initialValue: sort,
+            icon: const Icon(Icons.swap_vert),
+            onSelected: (v) => setState(() => sort = v),
+            itemBuilder: (_) => [for (final e in memberSortLabels.entries) PopupMenuItem(value: e.key, child: Text(e.value))],
+          ),
+          Badge(
+            isLabelVisible: filter.any,
+            label: Text('${filter.count}'),
+            child: IconButton.filledTonal(tooltip: tr('Filters'), icon: const Icon(Icons.tune), onPressed: () => _openFilters(all)),
+          ),
+        ]),
         const SizedBox(height: 10),
         SizedBox(
           height: 40,
@@ -785,8 +1184,28 @@ class _MembersState extends State<MembersPage> {
             for (final f in fields) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(f), selected: by == f, onSelected: (_) => setState(() => by = f))),
           ]),
         ),
+        if (active.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final a in active) InputChip(label: Text(a.$1), onDeleted: () => setState(a.$2)),
+              ActionChip(label: Text(tr('Clear filters')), onPressed: () => setState(() => filter = MemberFilter())),
+            ]),
+          ),
         const SizedBox(height: 6),
-        if (l.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No members match. Try another search.'))),
+        if (l.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(32),
+            child: Center(
+              child: Column(children: [
+                const Text('No members match your search or filters.', textAlign: TextAlign.center),
+                if (filter.any) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(onPressed: () => setState(() => filter = MemberFilter()), child: Text(tr('Clear filters'))),
+                ],
+              ]),
+            ),
+          ),
         for (final m in l)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -803,10 +1222,10 @@ class _MembersState extends State<MembersPage> {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Row(children: [
-                          Flexible(child: Text(m['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                          Flexible(child: Text(m['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.titleMedium)),
                           if (m['id'] == widget.me['id']) const Padding(padding: EdgeInsets.only(left: 6), child: Tag('You')),
                         ]),
-                        Text(subtitleOf(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
+                        Text(subtitleOf(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                         const SizedBox(height: 6),
                         Wrap(spacing: 6, runSpacing: 4, children: [
                           if (_s(m['gotra']) != null) Tag(m['gotra'], icon: Icons.account_tree_outlined),
@@ -841,7 +1260,7 @@ Widget infoPanel(BuildContext c, String title, List<(String, String?)> rows) {
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: 118, child: Text(r.$1, style: TextStyle(color: cs.onSurfaceVariant))),
-              Expanded(child: SelectableText(r.$2!, style: const TextStyle(fontWeight: FontWeight.w600))),
+              Expanded(child: SelectableText(r.$2!, style: Theme.of(c).textTheme.titleSmall)),
             ]),
           ),
       ]),
@@ -915,13 +1334,19 @@ class _MemberPageState extends State<MemberPage> {
           if (!self)
             PopupMenuButton<String>(
               tooltip: 'More',
-              onSelected: (_) async {
-                if (await confirm(context, 'Block ${m['name']}? You won’t see their posts or messages, and they can’t message you.')) {
+              onSelected: (v) async {
+                if (v == 'report') {
+                  if (await reportMember(context, m)) {
+                    if (!mounted) return;
+                    toast(context, 'Report sent. A moderator will review it.');
+                    if (blocked.contains(m['id'])) Navigator.pop(context);
+                  }
+                } else if (await confirm(context, 'Block ${m['name']}? You won’t see their posts or messages, and they can’t message you.')) {
                   await setBlock(context, m['id'], true);
                   if (mounted) Navigator.pop(context);
                 }
               },
-              itemBuilder: (_) => const [PopupMenuItem(value: 'block', child: Text('Block'))],
+              itemBuilder: (_) => [PopupMenuItem(value: 'report', child: Text(tr('Report'))), PopupMenuItem(value: 'block', child: Text(tr('Block')))],
             ),
         ],
       ),
@@ -942,6 +1367,87 @@ class _MemberPageState extends State<MemberPage> {
   }
 }
 
+const reportReasons = ['Harassment or abuse', 'Fake or impersonating profile', 'Inappropriate photo or content', 'Spam or scam', 'Wrong or misleading information', 'Something else'];
+
+Future<bool> reportMember(BuildContext c, M m) async => await showDialog<bool>(context: c, builder: (_) => ReportMemberDialog(m: m)) ?? false;
+
+class ReportMemberDialog extends StatefulWidget {
+  final M m;
+  const ReportMemberDialog({required this.m, super.key});
+  @override
+  State<ReportMemberDialog> createState() => _ReportMemberState();
+}
+
+class _ReportMemberState extends State<ReportMemberDialog> {
+  final why = TextEditingController();
+  String? category, error;
+  bool alsoBlock = false, busy = false;
+  @override
+  void dispose() {
+    why.dispose();
+    super.dispose();
+  }
+  Future<void> _send() async {
+    final text = why.text.trim();
+    if (category == null) return setState(() => error = 'Choose what best describes the problem.');
+    if (text.length < 10) return setState(() => error = 'Tell us what happened in at least 10 characters.');
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await db.from('member_reports').insert({'reported': widget.m['id'], 'category': category, 'reason': text});
+      if (alsoBlock) await setBlock(context, widget.m['id'], true);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      if (e is PostgrestException && e.code == '23505') {
+        toast(context, 'You have already reported this member. A moderator will review it.');
+        Navigator.pop(context, false);
+      } else {
+        setState(() {
+          error = errText(e);
+          busy = false;
+        });
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme, tt = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: Text('Report ${widget.m['name']}'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Only moderators can see your report.', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              for (final r in reportReasons) ChoiceChip(label: Text(r), selected: category == r, onSelected: (_) => setState(() => category = r)),
+            ]),
+            const SizedBox(height: 12),
+            TextField(
+              controller: why,
+              minLines: 3,
+              maxLines: 5,
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(filled: true, border: softBorder, labelText: 'What happened?', hintText: 'Describe the problem so the moderators can act on it.'),
+            ),
+            SwitchListTile(contentPadding: EdgeInsets.zero, value: alsoBlock, onChanged: (v) => setState(() => alsoBlock = v), title: const Text('Also block this member')),
+            if (error != null) Text(error!, style: tt.bodySmall?.copyWith(color: cs.error)),
+          ]),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: busy ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: busy ? null : _send, child: Text(tr(busy ? 'Please wait…' : 'Send report'))),
+      ],
+    );
+  }
+}
+
 class ChatPage extends StatefulWidget {
   final M me;
   const ChatPage({required this.me, super.key});
@@ -955,7 +1461,7 @@ class _ChatState extends State<ChatPage> {
   Widget build(BuildContext context) => narrow(FutureBuilder<List<dynamic>>(
         future: rooms,
         builder: (c, s) => ListView(padding: const EdgeInsets.all(12), children: [
-          Text('Rooms', style: Theme.of(c).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+          Text('Rooms', style: Theme.of(c).textTheme.titleLarge),
           for (final r in (s.data ?? []))
             Padding(padding: const EdgeInsets.only(top: 10), child: Panel(pad: const EdgeInsets.symmetric(horizontal: 6), child: ListTile(leading: const CircleAvatar(child: Text('#')), title: Text(r['name']), trailing: IconButton(tooltip: 'Join voice room', icon: const Icon(Icons.headset_mic_outlined), onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => VoiceRoomPage(room: M.from(r))))), onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, room: M.from(r))))))),
           const Padding(padding: EdgeInsets.only(top: 16), child: Text('For a private chat, open Members and tap the message icon next to someone.')),
@@ -1039,7 +1545,7 @@ class _ConvState extends State<ConversationPage> {
           if (widget.other != null) ...[Avatar(widget.other!['name'], r: 16, photo: widget.other!['photo']), const SizedBox(width: 10)],
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(widget.room != null ? '# ${widget.room!['name']}' : widget.other!['name'], style: const TextStyle(fontSize: 18)),
+              Text(widget.room != null ? '# ${widget.room!['name']}' : widget.other!['name']),
               if (_typing.isNotEmpty) Text(_typingText(), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary)),
             ]),
           ),
@@ -1131,7 +1637,7 @@ class _ProfileState extends State<ProfilePage> {
           FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminPage(me: me))), icon: const Icon(Icons.admin_panel_settings_outlined), label: const Text('Admin')),
         ],
       ]),
-      Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MyContentPage(me: me))), icon: const Icon(Icons.video_library_outlined), label: const Text('Manage my posts, reels & stories'))),
+      Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MyContentPage(me: me))), icon: const Icon(Icons.video_library_outlined), label: const Text('Manage my posts, reels and stories'))),
       if (filled < 6)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -1148,7 +1654,14 @@ class _ProfileState extends State<ProfilePage> {
       if (db.auth.currentUser?.isAnonymous ?? false)
         FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: true))), icon: const Icon(Icons.mail_outline), label: Text(tr('Save my account'))),
       TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedPage())), icon: const Icon(Icons.block), label: Text(tr('Blocked members'))),
-      OutlinedButton(onPressed: () async { if (await confirm(context, 'If you haven’t saved your account with an email, signing out means you can’t get this profile back. Sign out anyway?')) db.auth.signOut(); }, child: Text(tr('Sign out'))),
+      OutlinedButton(
+        onPressed: () async {
+          final anon = db.auth.currentUser?.isAnonymous ?? false;
+          final msg = anon ? 'You haven’t saved your account with an email, so signing out means you can’t get this profile back. Sign out anyway?' : 'Sign out of Dhartiputra?';
+          if (await confirm(context, msg)) db.auth.signOut();
+        },
+        child: Text(tr('Sign out')),
+      ),
       TextButton(
         onPressed: () async {
           if (!await confirm(context, 'Delete your account and everything you posted? This can’t be undone.')) return;
@@ -1426,7 +1939,7 @@ class _CommentsState extends State<CommentsSheet> {
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * .7,
           child: narrow(Column(children: [
-            Text(tr('Comments'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text(tr('Comments'), style: Theme.of(context).textTheme.titleLarge),
             Expanded(
               child: items.isEmpty
                   ? const Center(child: Text('No comments yet. Start the conversation.'))
@@ -1434,7 +1947,7 @@ class _CommentsState extends State<CommentsSheet> {
                       for (final c in items)
                         ListTile(
                           leading: Avatar(nameOf(c['author']), r: 18, photo: people[c['author']]?['photo']),
-                          title: Text(nameOf(c['author']), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                          title: Text(nameOf(c['author']), style: Theme.of(context).textTheme.titleSmall),
                           subtitle: Text(c['body']),
                           trailing: (c['author'] == widget.me['id'] || widget.me['is_admin'] == true || widget.me['is_moderator'] == true) ? IconButton(tooltip: 'Delete comment', icon: const Icon(Icons.delete_outline), onPressed: () => db.from(_t).delete().eq('id', c['id']).then((_) => _load())) : null,
                         ),
@@ -1568,7 +2081,7 @@ class _ReelsState extends State<ReelsPage> {
       final path = 'reels/${widget.me['id']}/${DateTime.now().millisecondsSinceEpoch}.mp4';
       await db.storage.from('media').uploadBinary(path, bytes, fileOptions: const FileOptions(contentType: 'video/mp4'));
       await db.from('reels').insert({'video_url': db.storage.from('media').getPublicUrl(path), 'caption': cap});
-      if (mounted) toast(context, 'Reel shared');
+      if (mounted) toast(context, 'Reel shared.');
     } catch (e) {
       if (mounted) toast(context, e is String ? e : errText(e));
     }
@@ -1815,7 +2328,7 @@ String fmtWhen(String iso) {
 }
 
 Future<bool> confirm(BuildContext c, String msg) async =>
-    await showDialog<bool>(context: c, builder: (d) => AlertDialog(content: Text(msg), actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Yes'))])) ?? false;
+    await showDialog<bool>(context: c, builder: (d) => AlertDialog(content: Text(msg), actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Confirm'))])) ?? false;
 
 class ExplorePage extends StatefulWidget {
   final M me;
@@ -1881,7 +2394,7 @@ class _ExploreState extends State<ExplorePage> {
       padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(gradient: sunrise, borderRadius: BorderRadius.circular(16)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(m[d.month - 1], style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w800)),
+        Text(m[d.month - 1], style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Colors.white70)),
         Text('${d.day}', style: display(24, color: Colors.white)),
       ]),
     );
@@ -1900,7 +2413,7 @@ class _ExploreState extends State<ExplorePage> {
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(e['title'], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                Text(e['title'], style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 4),
                 Row(children: [Icon(Icons.schedule, size: 15, color: cs.onSurfaceVariant), const SizedBox(width: 4), Text(fmtWhen(e['starts_at']).split(' · ').last, style: TextStyle(color: cs.onSurfaceVariant))]),
                 if (place.isNotEmpty) Row(children: [Icon(Icons.place_outlined, size: 15, color: cs.onSurfaceVariant), const SizedBox(width: 4), Expanded(child: Text(place, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)))]),
@@ -1949,8 +2462,8 @@ class _ExploreState extends State<ExplorePage> {
                         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                           Avatar(m['name'], r: 30, photo: m['photo']),
                           const SizedBox(height: 8),
-                          Text(m['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
-                          Text(subtitleOf(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                          Text(m['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
+                          Text(subtitleOf(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                           const SizedBox(height: 10),
                           SizedBox(width: double.infinity, child: FilledButton.tonal(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 8)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, other: m))), child: const Text('Message'))),
                         ]),
@@ -1971,8 +2484,8 @@ class _ExploreState extends State<ExplorePage> {
                 Text('${k + 1}', style: display(22, color: cs.primary)),
                 const SizedBox(width: 14),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text((trending[k]['body'] ?? 'Photo post').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text(nameOf(trending[k]['author']), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                  Text((trending[k]['body'] ?? 'Photo post').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
+                  Text(nameOf(trending[k]['author']), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                 ])),
                 const SizedBox(width: 8),
                 Icon(Icons.favorite, size: 16, color: cs.primary),
@@ -2062,7 +2575,7 @@ class AdminPage extends StatelessWidget {
     final admin = me['is_admin'] == true;
     final tabs = <(String, Widget)>[
       if (admin) ('Overview', const _StatsTab()),
-      ('Reports', const _ReportsTab()),
+      ('Reports', _ReportsTab(me: me)),
       ('Content', _ContentTab(me: me)),
       ('Members', _MembersTab(me: me)),
       if (admin) ('Rooms', const _RoomsTab()),
@@ -2080,21 +2593,41 @@ class AdminPage extends StatelessWidget {
 }
 
 class _ReportsTab extends StatefulWidget {
-  const _ReportsTab();
+  final M me;
+  const _ReportsTab({required this.me});
   @override
   State<_ReportsTab> createState() => _ReportsState();
 }
 
 class _ReportsState extends State<_ReportsTab> {
-  List<M>? items;
+  List<M>? posts, members;
+  bool showMembers = false;
   @override
   void initState() {
     super.initState();
     _load();
   }
   Future<void> _load() async {
-    final r = await db.from('reports').select('*, posts(id, body, author)').eq('resolved', false).order('created_at', ascending: false);
-    if (mounted) setState(() => items = r.map((e) => M.from(e)).toList());
+    try {
+      final p = await db.from('reports').select('*, posts(id, body, author)').eq('resolved', false).order('created_at', ascending: false);
+      final m = await db.from('member_reports').select().eq('resolved', false).order('created_at', ascending: false);
+      final pr = await db.from('profiles').select();
+      people = {for (final x in pr) x['id'] as String: M.from(x)};
+      if (mounted) {
+        setState(() {
+          posts = p.map((e) => M.from(e)).toList();
+          members = m.map((e) => M.from(e)).toList();
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          posts = posts ?? [];
+          members = members ?? [];
+        });
+        toast(context, errText(e));
+      }
+    }
   }
   Future<void> _run(Future<dynamic> Function() f) async {
     try {
@@ -2104,29 +2637,70 @@ class _ReportsState extends State<_ReportsTab> {
       if (mounted) toast(context, errText(e));
     }
   }
+  Widget _postCard(M r) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Panel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${nameOf(r['reporter'])} reported a post by ${nameOf(r['posts']?['author'])}', style: Theme.of(context).textTheme.titleSmall),
+            Text('Reason: ${r['reason']}'),
+            if ((r['posts']?['body'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('“${r['posts']['body']}”', maxLines: 3, overflow: TextOverflow.ellipsis)),
+            const SizedBox(height: 6),
+            Row(children: [
+              TextButton(onPressed: () => _run(() => db.from('reports').update({'resolved': true}).eq('id', r['id'])), child: const Text('Dismiss')),
+              const SizedBox(width: 8),
+              FilledButton.tonal(onPressed: () => _run(() => db.from('posts').delete().eq('id', r['post_id'])), child: const Text('Delete post')),
+            ]),
+          ]),
+        ),
+      );
+  Widget _memberCard(M r) {
+    final target = people[r['reported']];
+    final lifted = target?['suspended'] == true;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${nameOf(r['reporter'])} reported ${nameOf(r['reported'])}', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 4, children: [Tag('${r['category']}'), Tag(ago(r['created_at']))]),
+          const SizedBox(height: 8),
+          Text('${r['reason']}'),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            TextButton(onPressed: () => _run(() => db.from('member_reports').update({'resolved': true}).eq('id', r['id'])), child: const Text('Dismiss')),
+            if (target != null) TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberPage(me: widget.me, m: target))), child: const Text('View member')),
+            if (target != null && target['is_admin'] != true)
+              FilledButton.tonal(
+                onPressed: () => _run(() async {
+                  await db.rpc('set_suspended', params: {'p_user': r['reported'], 'p_on': !lifted});
+                  if (!lifted) await db.from('member_reports').update({'resolved': true}).eq('id', r['id']);
+                }),
+                child: Text(lifted ? 'Lift suspension' : 'Suspend member'),
+              ),
+          ]),
+        ]),
+      ),
+    );
+  }
   @override
   Widget build(BuildContext context) {
-    if (items == null) return const Center(child: CircularProgressIndicator());
-    if (items!.isEmpty) return const Center(child: Text('No open reports. All clear.'));
-    return narrow(ListView(padding: const EdgeInsets.all(12), children: [
-      for (final r in items!)
+    if (posts == null || members == null) return const Center(child: CircularProgressIndicator());
+    final list = showMembers ? members! : posts!;
+    return narrow(RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Panel(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${nameOf(r['reporter'])} reported a post by ${nameOf(r['posts']?['author'])}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text('Reason: ${r['reason']}'),
-              if ((r['posts']?['body'] ?? '').toString().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('“${r['posts']['body']}”', maxLines: 3, overflow: TextOverflow.ellipsis)),
-              const SizedBox(height: 6),
-              Row(children: [
-                TextButton(onPressed: () => _run(() => db.from('reports').update({'resolved': true}).eq('id', r['id'])), child: const Text('Dismiss')),
-                const SizedBox(width: 8),
-                FilledButton.tonal(onPressed: () => _run(() => db.from('posts').delete().eq('id', r['post_id'])), child: const Text('Delete post')),
-              ]),
-            ]),
+          padding: const EdgeInsets.only(bottom: 12),
+          child: SegmentedButton<bool>(
+            segments: [ButtonSegment(value: false, label: Text('Posts (${posts!.length})')), ButtonSegment(value: true, label: Text('Members (${members!.length})'))],
+            selected: {showMembers},
+            onSelectionChanged: (s) => setState(() => showMembers = s.first),
           ),
         ),
-    ]));
+        if (list.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No open reports. All clear.'))),
+        for (final r in list) showMembers ? _memberCard(r) : _postCard(r),
+      ]),
+    ));
   }
 }
 
@@ -2268,7 +2842,7 @@ class _ContentListState extends State<ContentList> {
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: _thumb(r),
-                      title: Text(_label(r), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      title: Text(_label(r), maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
                       subtitle: Text('${widget.authorId == null ? '${nameOf(r[widget.authorCol])} · ' : ''}${ago(r['created_at'])}'),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                         if (r[widget.authorCol] == widget.me['id'] && widget.textField != null && (widget.table == 'posts' || widget.table == 'reels')) IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(r)),

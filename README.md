@@ -2,8 +2,14 @@
 
 ## 1. Backend (5 minutes)
 1. Create a free project at supabase.com.
-2. SQL editor: run `supabase/schema.sql`, then `supabase/002_notifications.sql`, then `003_social.sql`, then `004_push_voice.sql`, then `005_roles_events.sql`, then `006_open_signup.sql`, then `007_no_signin.sql` (no sign-in: people just enter a name), then `008_fix_permissions.sql` (fixes "permission denied for table" errors), then `009_blocks_and_account.sql` (blocking and delete-my-account), then `010_member_directory.sql` (gotra, birthday, mobile, WhatsApp, native place, work address), then `011_admin_and_privacy.sql` (in-app admin panel, private birthdays, edit/delete your own content).
-3. Authentication > Sign In / Providers: turn ON "Allow anonymous sign-ins". (No email or password is used.)
+2. SQL editor: run `supabase/schema.sql`, then `supabase/002_notifications.sql`, then `003_social.sql`, then `004_push_voice.sql`, then `005_roles_events.sql`, then `006_open_signup.sql`, then `007_no_signin.sql` (no sign-in: people just enter a name), then `008_fix_permissions.sql` (fixes "permission denied for table" errors), then `009_blocks_and_account.sql` (blocking and delete-my-account), then `010_member_directory.sql` (gotra, birthday, mobile, WhatsApp, native place, work address), then `011_admin_and_privacy.sql` (in-app admin panel, private birthdays, edit/delete your own content), then `012_login_filters_reports.sql` (Google and email sign-in profiles, member reports).
+3. Sign-in (Google and email):
+   - Google Cloud Console > Credentials > Create OAuth client ID > Web application. Authorized redirect URI: `https://YOUR-PROJECT.supabase.co/auth/v1/callback`.
+   - Supabase > Authentication > Sign In / Providers > Google: turn on and paste the client ID and secret.
+   - Supabase > Authentication > URL Configuration > Redirect URLs: add `io.supabase.dhartiputra://login-callback/`.
+   - Supabase > Authentication > Email Templates: put `{{ .Token }}` in both "Confirm sign up" and "Magic Link".
+   - iOS only: add to ios/Runner/Info.plist `CFBundleURLTypes` with the scheme `io.supabase.dhartiputra`, and `FlutterDeepLinkingEnabled` set to false.
+   - Google sign-in shows on Android and iOS. Windows uses the email code. "Allow anonymous sign-ins" can stay on for people who signed in the old way.
 4. Copy Project URL and anon key (Settings > API).
 
 ## 2. App
