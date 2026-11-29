@@ -2,7 +2,7 @@
 
 ## 1. Backend (5 minutes)
 1. Create a free project at supabase.com.
-2. SQL editor: run `supabase/schema.sql`, then `supabase/002_notifications.sql`, then `003_social.sql`, then `004_push_voice.sql`, then `005_roles_events.sql`, then `006_open_signup.sql`, then `007_no_signin.sql` (no sign-in: people just enter a name), then `008_fix_permissions.sql` (fixes "permission denied for table" errors), then `009_blocks_and_account.sql` (blocking and delete-my-account).
+2. SQL editor: run `supabase/schema.sql`, then `supabase/002_notifications.sql`, then `003_social.sql`, then `004_push_voice.sql`, then `005_roles_events.sql`, then `006_open_signup.sql`, then `007_no_signin.sql` (no sign-in: people just enter a name), then `008_fix_permissions.sql` (fixes "permission denied for table" errors), then `009_blocks_and_account.sql` (blocking and delete-my-account), then `010_member_directory.sql` (gotra, birthday, mobile, WhatsApp, native place, work address).
 3. Authentication > Sign In / Providers: turn ON "Allow anonymous sign-ins". (No email or password is used.)
 4. Copy Project URL and anon key (Settings > API).
 
@@ -57,3 +57,11 @@ If you see "permission denied for table ...": run `supabase/008_fix_permissions.
 - **Icon and splash:** after `flutter create` run `dart run flutter_launcher_icons` and `dart run flutter_native_splash:create`. The art is in `assets/` (swap in your own logo, same file names). `.github/workflows/build.yml` already does this.
 - **Store pages:** see `store/listing.md` and `store/privacy-policy.md` (host the policy on a public page and paste its link in both stores).
 - **Storage clean-up:** `supabase functions deploy cleanup --no-verify-jwt`, then `supabase secrets set CLEANUP_SECRET=pick-a-long-random-text`, then run the schedule lines at the bottom of `009_blocks_and_account.sql`. It deletes expired stories and any story/reel file no post points to. Photos from deleted posts are not covered yet.
+
+## Members directory (from your original Android app)
+- Tabs: Home, Reels, **Members**, Chat, Profile. Explore (events, suggestions) is the compass in the top bar.
+- Members tab: search all fields or only Name / Gotra / City / Mobile, pull to refresh, Call button on each card.
+- Tap a member for their full card: gotra, age, birthday, anniversary, mobile, WhatsApp (opens wa.me), native place, work address, with Call / WhatsApp / Message buttons.
+- Edit your own card from Profile > Edit profile (all fields above, with date pickers and a progress bar).
+- Mobile numbers and birthdays are visible to every member, like the original app. Don't add a number you want kept private.
+- Logo: `assets/logo.png` (your sunrise-and-sprout art). Icon and splash are generated from the same art.

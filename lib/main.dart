@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:video_player/video_player.dart';
 
@@ -29,7 +30,7 @@ const _hi = {
   'Already saved your account? Sign in with email': 'खाता पहले से सहेजा है? ईमेल से साइन इन करें',
   'Comments': 'टिप्पणियाँ', 'Upcoming events': 'आने वाले कार्यक्रम', 'New event': 'नया कार्यक्रम',
   'Suggested for you': 'आपके लिए सुझाव', 'Trending this week': 'इस हफ़्ते चर्चा में', 'Rooms': 'कमरे',
-  'Going': 'आऊँगा', 'Maybe': 'शायद', 'Save my account': 'मेरा खाता सहेजें', 'Delete my account': 'मेरा खाता हटाएँ',
+  'Members': 'सदस्य', 'Going': 'आऊँगा', 'Maybe': 'शायद', 'Save my account': 'मेरा खाता सहेजें', 'Delete my account': 'मेरा खाता हटाएँ',
 };
 String t(String k) => lang.value == 'hi' ? (_hi[k] ?? k) : k;
 Future<void> setLang(String v) async {
@@ -74,15 +75,30 @@ void toast(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(Sna
 String errText(Object e) => e is String ? e : e is PostgrestException ? e.message : e is AuthException ? e.message : 'Something went wrong. Check your connection and try again.';
 Widget narrow(Widget w, [double max = 680]) => Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: max), child: w));
 
+const softBorder = OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14)), borderSide: BorderSide.none);
+const sunrise = LinearGradient(colors: [Color(0xFFE02D22), Color(0xFFFF8A1F)], begin: Alignment.topLeft, end: Alignment.bottomRight);
+TextStyle display(double size, {Color? color, FontWeight w = FontWeight.w800}) => GoogleFonts.getFont('Bricolage Grotesque', fontSize: size, fontWeight: w, color: color);
+
 ThemeData _theme(Brightness b) {
   final dark = b == Brightness.dark;
-  final cs = ColorScheme.fromSeed(seedColor: const Color(0xFF1C9B55), brightness: b).copyWith(surface: dark ? const Color(0xFF242526) : Colors.white);
+  final red = dark ? const Color(0xFFFF6B4A) : const Color(0xFFD62B1F);
+  final cs = ColorScheme.fromSeed(seedColor: const Color(0xFFD62B1F), brightness: b).copyWith(
+    primary: red,
+    onPrimary: dark ? const Color(0xFF2A0A04) : Colors.white,
+    secondary: dark ? const Color(0xFFFFA94D) : const Color(0xFFF97316),
+    surface: dark ? const Color(0xFF211916) : Colors.white,
+  );
+  final base = GoogleFonts.figtreeTextTheme(ThemeData(brightness: b).textTheme);
+  TextStyle? disp(TextStyle? t) => GoogleFonts.getFont('Bricolage Grotesque', textStyle: t, fontWeight: FontWeight.w800);
   return ThemeData(
     useMaterial3: true,
     colorScheme: cs,
-    scaffoldBackgroundColor: dark ? const Color(0xFF18191A) : const Color(0xFFF0F2F5),
-    textTheme: GoogleFonts.figtreeTextTheme(ThemeData(brightness: b).textTheme),
-    appBarTheme: AppBarTheme(backgroundColor: cs.surface, surfaceTintColor: Colors.transparent, elevation: 0),
+    scaffoldBackgroundColor: dark ? const Color(0xFF15100E) : const Color(0xFFFBF5F0),
+    textTheme: base.copyWith(headlineSmall: disp(base.headlineSmall), headlineMedium: disp(base.headlineMedium), titleLarge: disp(base.titleLarge)),
+    appBarTheme: const AppBarTheme(backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0, centerTitle: false),
+    navigationBarTheme: NavigationBarThemeData(backgroundColor: cs.surface, indicatorColor: red.withOpacity(.16), height: 68, surfaceTintColor: Colors.transparent),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14))),
+    chipTheme: const ChipThemeData(shape: StadiumBorder(), side: BorderSide.none),
   );
 }
 
@@ -95,14 +111,11 @@ class DhartiputraApp extends StatelessWidget {
       );
 }
 
-Widget logo(BuildContext c, {double s = 22}) {
-  final cs = Theme.of(c).colorScheme;
-  return Row(mainAxisSize: MainAxisSize.min, children: [
-    CircleAvatar(radius: s * .8, backgroundColor: cs.primary, child: Text('ध', style: TextStyle(color: cs.onPrimary, fontWeight: FontWeight.w800, fontSize: s))),
-    const SizedBox(width: 10),
-    Text('Dhartiputra', style: GoogleFonts.getFont('Bricolage Grotesque', fontSize: s * 1.1, fontWeight: FontWeight.w800)),
-  ]);
-}
+Widget logo(BuildContext c, {double s = 22}) => Row(mainAxisSize: MainAxisSize.min, children: [
+      Image.asset('assets/logo.png', width: s * 1.7, height: s * 1.7),
+      SizedBox(width: s * .45),
+      Text('Dhartiputra', style: display(s * 1.1, color: Theme.of(c).colorScheme.onSurface)),
+    ]);
 
 class Avatar extends StatelessWidget {
   final String name;
@@ -125,13 +138,21 @@ class Avatar extends StatelessWidget {
 class Panel extends StatelessWidget {
   final Widget child;
   final EdgeInsets pad;
-  const Panel({required this.child, this.pad = const EdgeInsets.all(14), super.key});
+  const Panel({required this.child, this.pad = const EdgeInsets.all(16), super.key});
   @override
-  Widget build(BuildContext c) => Container(
-        padding: pad,
-        decoration: BoxDecoration(color: Theme.of(c).colorScheme.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: Theme.of(c).dividerColor.withOpacity(.4))),
-        child: child,
-      );
+  Widget build(BuildContext c) {
+    final dark = Theme.of(c).brightness == Brightness.dark;
+    return Container(
+      padding: pad,
+      decoration: BoxDecoration(
+        color: Theme.of(c).colorScheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: dark ? null : [BoxShadow(color: Colors.black.withOpacity(.06), blurRadius: 18, offset: const Offset(0, 6))],
+        border: dark ? Border.all(color: Colors.white10) : null,
+      ),
+      child: child,
+    );
+  }
 }
 
 /// Shows sign-in, the invite screen, or the app, depending on who is signed in.
@@ -193,9 +214,9 @@ class _AuthGateState extends State<AuthGate> {
   }
 }
 
-Widget field(TextEditingController c, String hint, {bool obscure = false, int lines = 1}) => Padding(
+Widget field(TextEditingController c, String hint, {bool obscure = false, int lines = 1, TextInputType? kb}) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(controller: c, obscureText: obscure, maxLines: lines, decoration: InputDecoration(labelText: hint, border: const OutlineInputBorder())),
+      child: TextField(controller: c, obscureText: obscure, maxLines: lines, keyboardType: kb, decoration: const InputDecoration(filled: true, border: softBorder).copyWith(labelText: hint)),
     );
 
 class SignInPage extends StatefulWidget {
@@ -243,7 +264,7 @@ class _SignInState extends State<SignInPage> {
                 const SizedBox(height: 6),
                 Text(t('No email or password needed. Just tell us your name.')),
                 const SizedBox(height: 20),
-                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: InputDecoration(labelText: t('Your name'), border: const OutlineInputBorder())),
+                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: InputDecoration(filled: true, border: softBorder, labelText: t('Your name'))),
                 const SizedBox(height: 12),
                 FilledButton(onPressed: busy ? null : go, child: Text(t(busy ? 'Entering…' : 'Enter Dhartiputra'))),
                 TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: false))), child: Text(t('Already saved your account? Sign in with email'))),
@@ -318,7 +339,7 @@ class _ShellState extends State<Shell> {
   int i = 0, unread = 0;
   late M me = widget.me;
   RealtimeChannel? nch;
-  static const dest = [('Home', Icons.home_outlined, Icons.home), ('Reels', Icons.video_library_outlined, Icons.video_library), ('Explore', Icons.explore_outlined, Icons.explore), ('Chat', Icons.chat_bubble_outline, Icons.chat_bubble), ('Profile', Icons.person_outline, Icons.person)];
+  static const dest = [('Home', Icons.home_outlined, Icons.home), ('Reels', Icons.video_library_outlined, Icons.video_library), ('Members', Icons.groups_outlined, Icons.groups), ('Chat', Icons.chat_bubble_outline, Icons.chat_bubble), ('Profile', Icons.person_outline, Icons.person)];
   @override
   void initState() {
     super.initState();
@@ -349,7 +370,7 @@ class _ShellState extends State<Shell> {
   }
   @override
   Widget build(BuildContext c) {
-    final pages = [HomePage(me: me), ReelsPage(me: me), ExplorePage(me: me), ChatPage(me: me), ProfilePage(me: me, onChanged: _setMe)];
+    final pages = [HomePage(me: me, onChanged: _setMe), ReelsPage(me: me), MembersPage(me: me), ChatPage(me: me), ProfilePage(me: me, onChanged: _setMe)];
     final wide = MediaQuery.sizeOf(c).width >= 800;
     final dark = Theme.of(c).brightness == Brightness.dark;
     return Scaffold(
@@ -370,6 +391,7 @@ class _ShellState extends State<Shell> {
             onSelected: setLang,
             itemBuilder: (_) => const [PopupMenuItem(value: 'en', child: Text('English')), PopupMenuItem(value: 'hi', child: Text('हिन्दी'))],
           ),
+          IconButton(tooltip: t('Explore'), icon: const Icon(Icons.explore_outlined), onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(t('Explore'))), body: ExplorePage(me: me))))),
           IconButton(tooltip: dark ? 'Switch to light mode' : 'Switch to dark mode', icon: Icon(dark ? Icons.light_mode : Icons.dark_mode), onPressed: () => themeMode.value = dark ? ThemeMode.light : ThemeMode.dark),
           Padding(padding: const EdgeInsets.only(left: 4, right: 12), child: InkWell(customBorder: const CircleBorder(), onTap: () => setState(() => i = 4), child: Avatar(me['name'], r: 16, photo: me['photo']))),
         ],
@@ -379,6 +401,8 @@ class _ShellState extends State<Shell> {
               NavigationRail(
                 selectedIndex: i,
                 labelType: NavigationRailLabelType.all,
+                backgroundColor: Theme.of(c).colorScheme.surface,
+                leading: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Image.asset('assets/logo.png', width: 44, height: 44)),
                 onDestinationSelected: (v) => setState(() => i = v),
                 destinations: [for (final d in dest) NavigationRailDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: Text(t(d.$1)))],
               ),
@@ -395,7 +419,8 @@ class _ShellState extends State<Shell> {
 
 class HomePage extends StatefulWidget {
   final M me;
-  const HomePage({required this.me, super.key});
+  final void Function(M)? onChanged;
+  const HomePage({required this.me, this.onChanged, super.key});
   @override
   State<HomePage> createState() => _HomeState();
 }
@@ -490,7 +515,7 @@ class _HomeState extends State<HomePage> {
           child: Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Column(children: [
-              Container(padding: const EdgeInsets.all(3), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ring ? cs.primary : cs.outline, width: 2.5)), child: a),
+              Container(padding: const EdgeInsets.all(3), decoration: BoxDecoration(shape: BoxShape.circle, gradient: ring ? sunrise : null, color: ring ? null : cs.outlineVariant), child: Container(padding: const EdgeInsets.all(2), decoration: BoxDecoration(shape: BoxShape.circle, color: cs.surface), child: a)),
               const SizedBox(height: 4),
               SizedBox(width: 64, child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12))),
             ]),
@@ -501,6 +526,31 @@ class _HomeState extends State<HomePage> {
       child: ListView(scrollDirection: Axis.horizontal, children: [
         bubble(Stack(children: [Avatar(widget.me['name'], r: 26, photo: widget.me['photo']), Positioned(right: 0, bottom: 0, child: CircleAvatar(radius: 10, backgroundColor: cs.primary, child: Icon(Icons.add, size: 14, color: cs.onPrimary)))]), 'Your story', _addStory, ring: false),
         for (final e in by.entries) bubble(Avatar(nameOf(e.key), r: 26, photo: people[e.key]?['photo']), nameOf(e.key).split(' ').first, () => Navigator.push(context, MaterialPageRoute(builder: (_) => StoryViewerPage(stories: e.value.reversed.toList())))),
+      ]),
+    );
+  }
+  Widget _hero() {
+    final first = widget.me['name'].toString().split(' ').first;
+    final incomplete = (widget.me['gotra'] ?? '').toString().isEmpty || (widget.me['mobile'] ?? '').toString().isEmpty;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(gradient: sunrise, borderRadius: BorderRadius.circular(24)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Ram Ram, $first', style: display(26, color: Colors.white)),
+        const SizedBox(height: 4),
+        const Text('See what your community is sharing today.', style: TextStyle(color: Colors.white)),
+        if (incomplete) ...[
+          const SizedBox(height: 12),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFFD62B1F)),
+            onPressed: () async {
+              final m = await Navigator.push<M>(context, MaterialPageRoute(builder: (_) => EditProfilePage(me: widget.me)));
+              if (m != null) widget.onChanged?.call(m);
+            },
+            child: const Text('Complete your member card'),
+          ),
+        ],
       ]),
     );
   }
@@ -567,6 +617,7 @@ class _HomeState extends State<HomePage> {
   }
   @override
   Widget build(BuildContext context) => narrow(ListView(padding: const EdgeInsets.all(12), children: [
+        _hero(),
         _storyRow(),
         const SizedBox(height: 8),
         Panel(
@@ -592,6 +643,56 @@ class _HomeState extends State<HomePage> {
       ]));
 }
 
+String? _s(dynamic v) {
+  final x = v?.toString().trim();
+  return (x == null || x.isEmpty) ? null : x;
+}
+
+int? ageOf(dynamic dob) {
+  final d = DateTime.tryParse((dob ?? '').toString());
+  if (d == null) return null;
+  final n = DateTime.now();
+  return n.year - d.year - ((n.month < d.month || (n.month == d.month && n.day < d.day)) ? 1 : 0);
+}
+
+String fmtDate(dynamic iso) {
+  final d = DateTime.tryParse((iso ?? '').toString());
+  if (d == null) return '';
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${d.day} ${m[d.month - 1]} ${d.year}';
+}
+
+Future<void> openUrl(BuildContext c, String url) async {
+  try {
+    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) && c.mounted) toast(c, 'Couldn’t open that on this device.');
+  } catch (_) {
+    if (c.mounted) toast(c, 'Couldn’t open that on this device.');
+  }
+}
+
+String waLink(String n) {
+  final d = n.replaceAll(RegExp(r'[^0-9]'), '');
+  return 'https://wa.me/${d.length == 10 ? '91$d' : d}';
+}
+
+class Tag extends StatelessWidget {
+  final String text;
+  final IconData? icon;
+  const Tag(this.text, {this.icon, super.key});
+  @override
+  Widget build(BuildContext context) {
+    final p = Theme.of(context).colorScheme.primary;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: p.withOpacity(.12), borderRadius: BorderRadius.circular(20)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(icon, size: 13, color: p), const SizedBox(width: 4)],
+        Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p)),
+      ]),
+    );
+  }
+}
+
 class MembersPage extends StatefulWidget {
   final M me;
   const MembersPage({required this.me, super.key});
@@ -600,41 +701,193 @@ class MembersPage extends StatefulWidget {
 }
 
 class _MembersState extends State<MembersPage> {
-  String q = '';
+  String q = '', by = 'All';
+  static const fields = ['All', 'Name', 'Gotra', 'City', 'Mobile'];
+  Future<void> _refresh() async {
+    final r = await db.from('profiles').select();
+    people = {for (final p in r) p['id'] as String: M.from(p)};
+    if (mounted) setState(() {});
+  }
+  String _hay(M p) => switch (by) {
+        'Name' => '${p['name']}',
+        'Gotra' => '${p['gotra']}',
+        'City' => '${p['native_city']} ${p['native_state']} ${p['city']} ${p['work_city']}',
+        'Mobile' => '${p['mobile']} ${p['whatsapp']}',
+        _ => '${p['name']} ${p['role']} ${p['gotra']} ${p['city']} ${p['native_city']} ${p['native_state']} ${p['work_city']} ${p['mobile']} ${(p['tags'] as List?)?.join(' ') ?? ''}',
+      };
   @override
   Widget build(BuildContext context) {
-    final l = people.values.where((p) => !blocked.contains(p['id']) && '${p['name']} ${p['role']} ${p['city']} ${(p['tags'] as List?)?.join(' ') ?? ''}'.toLowerCase().contains(q.toLowerCase())).toList()..sort((a, b) => a['name'].toString().compareTo(b['name'].toString()));
-    return narrow(ListView(padding: const EdgeInsets.all(12), children: [
-      TextField(onChanged: (v) => setState(() => q = v), decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search by name, work or city', border: OutlineInputBorder(borderRadius: BorderRadius.circular(30)))),
-      for (final m in l)
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Panel(
-            pad: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: ListTile(
-              leading: Avatar(m['name'], r: 24, photo: m['photo']),
-              title: Text('${m['name']}${m['is_admin'] == true ? '  · Admin' : m['is_moderator'] == true ? '  · Moderator' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('${m['role']} · ${m['city']}\n${m['bio']}'),
-              isThreeLine: true,
-              trailing: m['id'] == widget.me['id']
-                  ? null
-                  : Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(tooltip: 'Message privately', icon: const Icon(Icons.chat_bubble_outline), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, other: m)))),
-                      PopupMenuButton<String>(
-                        tooltip: 'More',
-                        onSelected: (_) async {
-                          if (await confirm(context, 'Block ${m['name']}? You won’t see their posts or messages, and they can’t message you.')) {
-                            await setBlock(context, m['id'], true);
-                            setState(() {});
-                          }
-                        },
-                        itemBuilder: (_) => const [PopupMenuItem(value: 'block', child: Text('Block'))],
-                      ),
-                    ]),
+    final cs = Theme.of(context).colorScheme;
+    final l = people.values.where((p) => !blocked.contains(p['id']) && _hay(p).toLowerCase().contains(q.trim().toLowerCase())).toList()..sort((a, b) => a['name'].toString().toLowerCase().compareTo(b['name'].toString().toLowerCase()));
+    return narrow(RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
+        Row(children: [
+          Expanded(child: Text(t('Members'), style: Theme.of(context).textTheme.headlineSmall)),
+          Tag('${l.length} ${l.length == 1 ? 'member' : 'members'}', icon: Icons.groups_outlined),
+        ]),
+        const SizedBox(height: 12),
+        TextField(onChanged: (v) => setState(() => q = v), decoration: InputDecoration(filled: true, border: softBorder, prefixIcon: const Icon(Icons.search), hintText: by == 'All' ? 'Search name, gotra, city, mobile…' : 'Search by ${by.toLowerCase()}')),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 40,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final f in fields) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(f), selected: by == f, onSelected: (_) => setState(() => by = f))),
+          ]),
+        ),
+        const SizedBox(height: 6),
+        if (l.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No members match. Try another search.'))),
+        for (final m in l)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Panel(
+              pad: EdgeInsets.zero,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberPage(me: widget.me, m: m))),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(children: [
+                    Avatar(m['name'], r: 28, photo: m['photo']),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Flexible(child: Text(m['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
+                          if (m['id'] == widget.me['id']) const Padding(padding: EdgeInsets.only(left: 6), child: Tag('You')),
+                        ]),
+                        Text([_s(m['role']), _s(m['native_city']) ?? _s(m['city'])].whereType<String>().join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
+                        const SizedBox(height: 6),
+                        Wrap(spacing: 6, runSpacing: 4, children: [
+                          if (_s(m['gotra']) != null) Tag(m['gotra'], icon: Icons.account_tree_outlined),
+                          if (ageOf(m['dob']) != null) Tag('${ageOf(m['dob'])} yrs'),
+                          if (m['is_admin'] == true) const Tag('Admin') else if (m['is_moderator'] == true) const Tag('Moderator'),
+                        ]),
+                      ]),
+                    ),
+                    if (_s(m['mobile']) != null && m['id'] != widget.me['id']) IconButton.filledTonal(tooltip: 'Call', icon: const Icon(Icons.call, size: 20), onPressed: () => openUrl(context, 'tel:${m['mobile']}')),
+                  ]),
+                ),
+              ),
             ),
           ),
-        ),
-    ]));
+      ]),
+    ));
+  }
+}
+
+Widget infoPanel(BuildContext c, String title, List<(String, String?)> rows) {
+  final have = rows.where((r) => _s(r.$2) != null).toList();
+  if (have.isEmpty) return const SizedBox.shrink();
+  final cs = Theme.of(c).colorScheme;
+  return Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: display(16, color: cs.primary)),
+        const SizedBox(height: 8),
+        for (final r in have)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 118, child: Text(r.$1, style: TextStyle(color: cs.onSurfaceVariant))),
+              Expanded(child: SelectableText(r.$2!, style: const TextStyle(fontWeight: FontWeight.w600))),
+            ]),
+          ),
+      ]),
+    ),
+  );
+}
+
+Widget memberSections(BuildContext c, M m) {
+  final age = ageOf(m['dob']);
+  String join(List<dynamic> p) => p.map(_s).whereType<String>().join(', ');
+  return Column(children: [
+    infoPanel(c, 'About', [('Bio', _s(m['bio'])), ('Interests', (m['tags'] as List?)?.join(', '))]),
+    infoPanel(c, 'Personal', [
+      ('Gender', _s(m['gender']) == null ? null : '${m['gender']}'[0].toUpperCase() + '${m['gender']}'.substring(1)),
+      ('Date of birth', _s(m['dob']) == null ? null : '${fmtDate(m['dob'])}${age != null ? '  ($age yrs)' : ''}'),
+      ('Anniversary', fmtDate(m['anniversary'])),
+      ('Gotra', _s(m['gotra'])),
+      ('Duty / occupation', _s(m['role'])),
+      ('Current city', _s(m['city'])),
+    ]),
+    infoPanel(c, 'Contact', [('Email', _s(m['contact_email'])), ('Mobile', _s(m['mobile'])), ('WhatsApp', _s(m['whatsapp']))]),
+    infoPanel(c, 'Native place', [('Address', join([m['native_address'], m['native_city'], m['native_state']]))]),
+    infoPanel(c, 'Work', [('Address', join([m['work_address'], m['work_city'], m['work_state']]))]),
+  ]);
+}
+
+Widget memberHero(BuildContext c, M m) => Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+      decoration: BoxDecoration(gradient: sunrise, borderRadius: BorderRadius.circular(28)),
+      child: Column(children: [
+        Container(padding: const EdgeInsets.all(4), decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: Avatar(m['name'], r: 52, photo: m['photo'])),
+        const SizedBox(height: 12),
+        Text(m['name'], textAlign: TextAlign.center, style: display(26, color: Colors.white)),
+        Text([_s(m['role']), _s(m['native_city']) ?? _s(m['city'])].whereType<String>().join(' · '), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 6, alignment: WrapAlignment.center, children: [
+          if (_s(m['gotra']) != null) _HeroTag('Gotra: ${m['gotra']}'),
+          if (ageOf(m['dob']) != null) _HeroTag('${ageOf(m['dob'])} yrs'),
+          if (m['is_admin'] == true) const _HeroTag('Admin') else if (m['is_moderator'] == true) const _HeroTag('Moderator'),
+        ]),
+      ]),
+    );
+
+class _HeroTag extends StatelessWidget {
+  final String text;
+  const _HeroTag(this.text);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+        child: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+      );
+}
+
+class MemberPage extends StatefulWidget {
+  final M me, m;
+  const MemberPage({required this.me, required this.m, super.key});
+  @override
+  State<MemberPage> createState() => _MemberPageState();
+}
+
+class _MemberPageState extends State<MemberPage> {
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.m, self = m['id'] == widget.me['id'];
+    return Scaffold(
+      appBar: AppBar(
+        actions: [
+          if (!self)
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (_) async {
+                if (await confirm(context, 'Block ${m['name']}? You won’t see their posts or messages, and they can’t message you.')) {
+                  await setBlock(context, m['id'], true);
+                  if (mounted) Navigator.pop(context);
+                }
+              },
+              itemBuilder: (_) => const [PopupMenuItem(value: 'block', child: Text('Block'))],
+            ),
+        ],
+      ),
+      body: narrow(ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 24), children: [
+        memberHero(context, m),
+        if (!self)
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Row(children: [
+              if (_s(m['mobile']) != null) Expanded(child: Padding(padding: const EdgeInsets.only(right: 8), child: FilledButton.icon(onPressed: () => openUrl(context, 'tel:${m['mobile']}'), icon: const Icon(Icons.call), label: const Text('Call')))),
+              if (_s(m['whatsapp']) != null) Expanded(child: Padding(padding: const EdgeInsets.only(right: 8), child: FilledButton.tonalIcon(onPressed: () => openUrl(context, waLink(m['whatsapp'])), icon: const Icon(Icons.chat), label: const Text('WhatsApp')))),
+              Expanded(child: FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, other: m))), icon: const Icon(Icons.chat_bubble_outline), label: const Text('Message'))),
+            ]),
+          ),
+        memberSections(context, m),
+      ])),
+    );
   }
 }
 
@@ -792,18 +1045,13 @@ class _ProfileState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     final me = widget.me;
-    return narrow(ListView(padding: const EdgeInsets.all(12), children: [
-      Panel(
-        child: Column(children: [
-          Avatar(me['name'], r: 44, photo: me['photo']),
-          const SizedBox(height: 10),
-          Text(me['name'], style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-          Text('${me['role']} · ${me['city']}'),
-          const SizedBox(height: 8),
-          Text(me['bio'].toString(), textAlign: TextAlign.center),
-          if ((me['tags'] as List?)?.isNotEmpty ?? false) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [for (final t in me['tags']) Chip(label: Text(t.toString()))])),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
+    final filled = [me['gotra'], me['mobile'], me['dob'], me['native_city'], me['photo'], me['bio']].where((v) => _s(v) != null).length;
+    return narrow(ListView(padding: const EdgeInsets.all(14), children: [
+      memberHero(context, me),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(
+          child: FilledButton.icon(
             icon: const Icon(Icons.edit_outlined),
             label: Text(t('Edit profile')),
             onPressed: () async {
@@ -811,13 +1059,25 @@ class _ProfileState extends State<ProfilePage> {
               if (m != null) widget.onChanged(m);
             },
           ),
-          if (me['is_admin'] == true || me['is_moderator'] == true) ...[
-            Padding(padding: const EdgeInsets.only(top: 8), child: Chip(label: Text(me['is_admin'] == true ? 'Admin' : 'Moderator'))),
-            TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminPage(me: me))), icon: const Icon(Icons.admin_panel_settings_outlined), label: const Text('Admin tools')),
-          ],
-        ]),
-      ),
-      const SizedBox(height: 12),
+        ),
+        if (me['is_admin'] == true || me['is_moderator'] == true) ...[
+          const SizedBox(width: 8),
+          FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminPage(me: me))), icon: const Icon(Icons.admin_panel_settings_outlined), label: const Text('Admin')),
+        ],
+      ]),
+      if (filled < 6)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Your member card is ${(filled / 6 * 100).round()}% complete', style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: filled / 6, minHeight: 8, borderRadius: BorderRadius.circular(8)),
+            const SizedBox(height: 6),
+            const Text('Add your gotra, mobile, birthday, native place and a photo so people can find and call you.'),
+          ])),
+        ),
+      memberSections(context, me),
+      const SizedBox(height: 16),
       if (db.auth.currentUser?.isAnonymous ?? false)
         FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: true))), icon: const Icon(Icons.mail_outline), label: Text(t('Save my account'))),
       TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedPage())), icon: const Icon(Icons.block), label: Text(t('Blocked members'))),
@@ -913,11 +1173,12 @@ class EditProfilePage extends StatefulWidget {
 }
 
 class _EditState extends State<EditProfilePage> {
-  late final name = TextEditingController(text: widget.me['name'].toString());
-  late final role = TextEditingController(text: widget.me['role'].toString());
-  late final city = TextEditingController(text: widget.me['city'].toString());
-  late final bio = TextEditingController(text: widget.me['bio'].toString());
+  TextEditingController c(String k) => TextEditingController(text: (widget.me[k] ?? '').toString());
+  late final name = c('name'), role = c('role'), city = c('city'), bio = c('bio'), gotra = c('gotra'), mobile = c('mobile'), whatsapp = c('whatsapp'), email = c('contact_email');
+  late final nAddr = c('native_address'), nCity = c('native_city'), nState = c('native_state'), wAddr = c('work_address'), wCity = c('work_city'), wState = c('work_state');
   late final tags = TextEditingController(text: ((widget.me['tags'] as List?) ?? []).join(', '));
+  late String gender = (widget.me['gender'] ?? '').toString();
+  late String dob = (widget.me['dob'] ?? '').toString(), anni = (widget.me['anniversary'] ?? '').toString();
   Uint8List? newPhoto;
   bool busy = false;
   Future<void> _pick() async {
@@ -927,8 +1188,27 @@ class _EditState extends State<EditProfilePage> {
       setState(() {});
     }
   }
+  Future<void> _date(bool isDob) async {
+    final cur = DateTime.tryParse(isDob ? dob : anni) ?? DateTime(1990);
+    final d = await showDatePicker(context: context, initialDate: cur, firstDate: DateTime(1900), lastDate: DateTime.now());
+    if (d == null) return;
+    final v = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    setState(() => isDob ? dob = v : anni = v);
+  }
+  Widget _dateField(String label, String v, bool isDob) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: InkWell(
+          onTap: () => _date(isDob),
+          child: InputDecorator(
+            decoration: InputDecoration(filled: true, border: softBorder, labelText: label, suffixIcon: v.isEmpty ? const Icon(Icons.calendar_today_outlined, size: 18) : IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => isDob ? dob = '' : anni = ''))),
+            child: Text(v.isEmpty ? ' ' : fmtDate(v)),
+          ),
+        ),
+      );
+  Widget _h(String t) => Padding(padding: const EdgeInsets.only(top: 10, bottom: 10), child: Text(t, style: display(18, color: Theme.of(context).colorScheme.primary)));
   Future<void> _save() async {
     if (name.text.trim().isEmpty) return toast(context, 'Your name can’t be empty.');
+    if (email.text.trim().isNotEmpty && !email.text.contains('@')) return toast(context, 'Enter a valid email address.');
     setState(() => busy = true);
     try {
       String? url = widget.me['photo'];
@@ -937,13 +1217,14 @@ class _EditState extends State<EditProfilePage> {
         await db.storage.from('media').uploadBinary(path, newPhoto!, fileOptions: const FileOptions(contentType: 'image/jpeg'));
         url = db.storage.from('media').getPublicUrl(path);
       }
-      final u = {
-        'name': name.text.trim(),
-        'role': role.text.trim().isEmpty ? 'Member' : role.text.trim(),
-        'city': city.text.trim(),
-        'bio': bio.text.trim(),
+      String v(TextEditingController x) => x.text.trim();
+      final u = <String, dynamic>{
+        'name': v(name), 'role': v(role).isEmpty ? 'Member' : v(role), 'city': v(city), 'bio': v(bio), 'photo': url,
         'tags': tags.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).take(4).toList(),
-        'photo': url,
+        'gender': gender.isEmpty ? null : gender, 'dob': dob.isEmpty ? null : dob, 'anniversary': anni.isEmpty ? null : anni,
+        'gotra': v(gotra), 'mobile': v(mobile), 'whatsapp': v(whatsapp), 'contact_email': v(email),
+        'native_address': v(nAddr), 'native_city': v(nCity), 'native_state': v(nState),
+        'work_address': v(wAddr), 'work_city': v(wCity), 'work_state': v(wState),
       };
       await db.from('profiles').update(u).eq('id', widget.me['id']);
       if (mounted) Navigator.pop(context, M.from({...widget.me, ...u}));
@@ -956,7 +1237,7 @@ class _EditState extends State<EditProfilePage> {
   }
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Edit profile')),
+        appBar: AppBar(title: const Text('Edit member card')),
         body: narrow(ListView(padding: const EdgeInsets.all(16), children: [
           Center(
             child: Column(children: [
@@ -964,14 +1245,40 @@ class _EditState extends State<EditProfilePage> {
               TextButton.icon(onPressed: _pick, icon: const Icon(Icons.photo_camera_outlined), label: const Text('Change photo')),
             ]),
           ),
-          const SizedBox(height: 8),
+          _h('Personal'),
           field(name, 'Full name'),
-          field(role, 'What you do'),
-          field(city, 'City or village'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: SegmentedButton<String>(
+              emptySelectionAllowed: true,
+              segments: const [ButtonSegment(value: 'male', label: Text('Male')), ButtonSegment(value: 'female', label: Text('Female')), ButtonSegment(value: 'other', label: Text('Other'))],
+              selected: gender.isEmpty ? <String>{} : {gender},
+              onSelectionChanged: (s) => setState(() => gender = s.isEmpty ? '' : s.first),
+            ),
+          ),
+          _dateField('Date of birth', dob, true),
+          _dateField('Anniversary', anni, false),
+          field(gotra, 'Gotra'),
+          field(role, 'Duty details / what you do'),
           field(bio, 'A line about you', lines: 3),
           field(tags, 'Interests, separated by commas (up to 4)'),
+          _h('Contact'),
+          field(email, 'Email', kb: TextInputType.emailAddress),
+          field(mobile, 'Mobile', kb: TextInputType.phone),
+          field(whatsapp, 'WhatsApp number', kb: TextInputType.phone),
+          _h('Native place'),
+          field(nAddr, 'Address', lines: 2),
+          field(nCity, 'District / city'),
+          field(nState, 'State'),
+          _h('Where you live now and work'),
+          field(city, 'Current city or village'),
+          field(wAddr, 'Work address', lines: 2),
+          field(wCity, 'Work district / city'),
+          field(wState, 'Work state'),
+          const SizedBox(height: 8),
           FilledButton(onPressed: busy ? null : _save, child: Text(busy ? 'Saving…' : 'Save changes')),
-        ]), 520),
+          const SizedBox(height: 24),
+        ]), 560),
       );
 }
 

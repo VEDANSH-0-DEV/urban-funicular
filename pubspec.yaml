@@ -15,28 +15,31 @@ dependencies:
   firebase_messaging: ^15.1.3
   livekit_client: ^2.3.0
   shared_preferences: ^2.2.3
+  url_launcher: ^6.3.0
   video_player_win: ^3.1.2
 dev_dependencies:
   flutter_launcher_icons: ^0.14.1
   flutter_native_splash: ^2.4.1
 flutter:
   uses-material-design: true
+  assets:
+    - assets/logo.png
 flutter_launcher_icons:
   image_path: assets/icon.png
   android: true
   ios: true
   remove_alpha_ios: true
-  adaptive_icon_background: "#1C9B55"
+  adaptive_icon_background: "#E52C22"
   adaptive_icon_foreground: assets/icon_fg.png
   windows:
     generate: true
     image_path: assets/icon.png
     icon_size: 256
 flutter_native_splash:
-  color: "#F0F2F5"
+  color: "#FBF5F0"
   image: assets/splash.png
-  color_dark: "#18191A"
+  color_dark: "#15100E"
   image_dark: assets/splash.png
   android_12:
-    color: "#1C9B55"
+    color: "#E52C22"
     image: assets/splash.png
