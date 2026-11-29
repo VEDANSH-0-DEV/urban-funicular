@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -32,7 +33,7 @@ const _hi = {
   'Suggested for you': 'आपके लिए सुझाव', 'Trending this week': 'इस हफ़्ते चर्चा में', 'Rooms': 'कमरे',
   'Members': 'सदस्य', 'Going': 'आऊँगा', 'Maybe': 'शायद', 'Save my account': 'मेरा खाता सहेजें', 'Delete my account': 'मेरा खाता हटाएँ',
 };
-String t(String k) => lang.value == 'hi' ? (_hi[k] ?? k) : k;
+String tr(String k) => lang.value == 'hi' ? (_hi[k] ?? k) : k;
 Future<void> setLang(String v) async {
   lang.value = v;
   (await SharedPreferences.getInstance()).setString('lang', v);
@@ -54,6 +55,7 @@ Future<void> setBlock(BuildContext c, String id, bool on) async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid || Platform.isIOS) await SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown]);
   if (_url.isEmpty || _key.isEmpty) {
     runApp(const MaterialApp(home: Scaffold(body: Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Supabase isn’t connected yet. Start the app with --dart-define=SUPABASE_URL=... and --dart-define=SUPABASE_ANON_KEY=... (see README).', textAlign: TextAlign.center))))));
     return;
@@ -73,7 +75,7 @@ String ago(String iso) {
 }
 void toast(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
 String errText(Object e) => e is String ? e : e is PostgrestException ? e.message : e is AuthException ? e.message : 'Something went wrong. Check your connection and try again.';
-Widget narrow(Widget w, [double max = 680]) => Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: max), child: w));
+Widget narrow(Widget w, [double max = 680]) => SafeArea(top: false, child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: max), child: w)));
 
 const softBorder = OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14)), borderSide: BorderSide.none);
 const sunrise = LinearGradient(colors: [Color(0xFFE02D22), Color(0xFFFF8A1F)], begin: Alignment.topLeft, end: Alignment.bottomRight);
@@ -260,14 +262,14 @@ class _SignInState extends State<SignInPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Center(child: logo(context, s: 28)),
                 const SizedBox(height: 24),
-                Text(t('Sons and daughters of the soil, together.'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text(tr('Sons and daughters of the soil, together.'), style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 6),
-                Text(t('No email or password needed. Just tell us your name.')),
+                Text(tr('No email or password needed. Just tell us your name.')),
                 const SizedBox(height: 20),
-                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: InputDecoration(filled: true, border: softBorder, labelText: t('Your name'))),
+                TextField(controller: who, textCapitalization: TextCapitalization.words, onSubmitted: (_) => go(), decoration: InputDecoration(filled: true, border: softBorder, labelText: tr('Your name'))),
                 const SizedBox(height: 12),
-                FilledButton(onPressed: busy ? null : go, child: Text(t(busy ? 'Entering…' : 'Enter Dhartiputra'))),
-                TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: false))), child: Text(t('Already saved your account? Sign in with email'))),
+                FilledButton(onPressed: busy ? null : go, child: Text(tr(busy ? 'Entering…' : 'Enter Dhartiputra'))),
+                TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: false))), child: Text(tr('Already saved your account? Sign in with email'))),
               ]),
             ),
           ),
@@ -375,7 +377,8 @@ class _ShellState extends State<Shell> {
     final dark = Theme.of(c).brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
-        title: logo(c),
+        titleSpacing: 16,
+        title: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: logo(c, s: 19)),
         actions: [
           IconButton(
             tooltip: 'Notifications',
@@ -386,14 +389,32 @@ class _ShellState extends State<Shell> {
             },
           ),
           PopupMenuButton<String>(
-            tooltip: t('Language'),
-            icon: const Icon(Icons.translate),
-            onSelected: setLang,
-            itemBuilder: (_) => const [PopupMenuItem(value: 'en', child: Text('English')), PopupMenuItem(value: 'hi', child: Text('हिन्दी'))],
+            tooltip: 'Menu',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (v) {
+              if (v == 'explore') {
+                Navigator.push(c, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(tr('Explore'))), body: ExplorePage(me: me))));
+              } else if (v == 'theme') {
+                themeMode.value = dark ? ThemeMode.light : ThemeMode.dark;
+              } else if (v == 'en' || v == 'hi') {
+                setLang(v);
+              } else if (v == 'admin') {
+                Navigator.push(c, MaterialPageRoute(builder: (_) => AdminPage(me: me)));
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'explore', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.explore_outlined), title: Text(tr('Explore')))),
+              PopupMenuItem(value: 'theme', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(dark ? Icons.light_mode : Icons.dark_mode), title: Text(dark ? 'Light mode' : 'Dark mode'))),
+              const PopupMenuDivider(),
+              PopupMenuItem(value: 'en', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.translate), title: const Text('English'), trailing: lang.value == 'en' ? const Icon(Icons.check, size: 18) : null)),
+              PopupMenuItem(value: 'hi', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.translate), title: const Text('हिन्दी'), trailing: lang.value == 'hi' ? const Icon(Icons.check, size: 18) : null)),
+              if (me['is_admin'] == true || me['is_moderator'] == true) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem(value: 'admin', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(me['is_admin'] == true ? 'Admin panel' : 'Moderator tools'))),
+              ],
+            ],
           ),
-          IconButton(tooltip: t('Explore'), icon: const Icon(Icons.explore_outlined), onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(t('Explore'))), body: ExplorePage(me: me))))),
-          IconButton(tooltip: dark ? 'Switch to light mode' : 'Switch to dark mode', icon: Icon(dark ? Icons.light_mode : Icons.dark_mode), onPressed: () => themeMode.value = dark ? ThemeMode.light : ThemeMode.dark),
-          Padding(padding: const EdgeInsets.only(left: 4, right: 12), child: InkWell(customBorder: const CircleBorder(), onTap: () => setState(() => i = 4), child: Avatar(me['name'], r: 16, photo: me['photo']))),
+          Padding(padding: const EdgeInsets.only(left: 2, right: 12), child: InkWell(customBorder: const CircleBorder(), onTap: () => setState(() => i = 4), child: Avatar(me['name'], r: 16, photo: me['photo']))),
         ],
       ),
       body: wide
@@ -404,7 +425,7 @@ class _ShellState extends State<Shell> {
                 backgroundColor: Theme.of(c).colorScheme.surface,
                 leading: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Image.asset('assets/logo.png', width: 44, height: 44)),
                 onDestinationSelected: (v) => setState(() => i = v),
-                destinations: [for (final d in dest) NavigationRailDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: Text(t(d.$1)))],
+                destinations: [for (final d in dest) NavigationRailDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: Text(tr(d.$1)))],
               ),
               const VerticalDivider(width: 1),
               Expanded(child: pages[i]),
@@ -412,7 +433,7 @@ class _ShellState extends State<Shell> {
           : pages[i],
       bottomNavigationBar: wide
           ? null
-          : NavigationBar(selectedIndex: i, onDestinationSelected: (v) => setState(() => i = v), destinations: [for (final d in dest) NavigationDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: t(d.$1))]),
+          : NavigationBar(selectedIndex: i, onDestinationSelected: (v) => setState(() => i = v), destinations: [for (final d in dest) NavigationDestination(icon: Icon(d.$2), selectedIcon: Icon(d.$3), label: tr(d.$1))]),
     );
   }
 }
@@ -426,11 +447,11 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomeState extends State<HomePage> {
-  List<M> posts = [], rooms = [], stories = [];
+  List<M> posts = [], rooms = [], stories = [], notes = [];
   String? room;
   Uint8List? img;
   bool busy = false;
-  final postCtrl = TextEditingController();
+  final t = TextEditingController();
   RealtimeChannel? ch;
   @override
   void initState() {
@@ -441,7 +462,7 @@ class _HomeState extends State<HomePage> {
   @override
   void dispose() {
     if (ch != null) db.removeChannel(ch!);
-    postCtrl.dispose();
+    t.dispose();
     super.dispose();
   }
   Future<void> _init() async {
@@ -449,6 +470,7 @@ class _HomeState extends State<HomePage> {
     room = rooms.isNotEmpty ? rooms.first['id'] as String : null;
     await _load();
     await _loadStories();
+    await _loadNotes();
   }
   Future<void> _load() async {
     final r = await db.from('posts').select('*, likes(user_id), comments(count)').order('created_at', ascending: false).limit(60);
@@ -463,7 +485,7 @@ class _HomeState extends State<HomePage> {
     }
   }
   Future<void> _post() async {
-    if (postCtrl.text.trim().isEmpty && img == null) return;
+    if (t.text.trim().isEmpty && img == null) return;
     setState(() => busy = true);
     try {
       String? url;
@@ -472,8 +494,8 @@ class _HomeState extends State<HomePage> {
         await db.storage.from('media').uploadBinary(path, img!, fileOptions: const FileOptions(contentType: 'image/jpeg'));
         url = db.storage.from('media').getPublicUrl(path);
       }
-      await db.from('posts').insert({'body': postCtrl.text.trim(), 'media_url': url, 'room_id': room});
-      postCtrl.clear();
+      await db.from('posts').insert({'body': t.text.trim(), 'media_url': url, 'room_id': room});
+      t.clear();
       img = null;
       await _load();
     } catch (e) {
@@ -529,6 +551,18 @@ class _HomeState extends State<HomePage> {
       ]),
     );
   }
+  Future<void> _loadNotes() async {
+    try {
+      final r = await db.from('announcements').select().eq('active', true).order('created_at', ascending: false).limit(3);
+      if (mounted) setState(() => notes = r.map((e) => M.from(e)).toList());
+    } catch (_) {}
+  }
+  Widget _banner(IconData icon, String text, Color color) => Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: color.withOpacity(.12), borderRadius: BorderRadius.circular(16), border: Border.all(color: color.withOpacity(.35))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(icon, color: color), const SizedBox(width: 10), Expanded(child: Text(text))]),
+      );
   Widget _hero() {
     final first = widget.me['name'].toString().split(' ').first;
     final incomplete = (widget.me['gotra'] ?? '').toString().isEmpty || (widget.me['mobile'] ?? '').toString().isEmpty;
@@ -579,6 +613,12 @@ class _HomeState extends State<HomePage> {
                 try {
                   if (v == 'del') {
                     await db.from('posts').delete().eq('id', p['id']);
+                  } else if (v == 'edit') {
+                    final n = await askText(context, 'Edit post', initial: (p['body'] ?? '').toString(), ok: 'Save', skip: false);
+                    if (n != null) {
+                      await db.from('posts').update({'body': n}).eq('id', p['id']);
+                      await _load();
+                    }
                   } else if (v == 'pin') {
                     await db.from('posts').update({'pinned': p['pinned'] != true}).eq('id', p['id']);
                     await _load();
@@ -596,6 +636,7 @@ class _HomeState extends State<HomePage> {
               itemBuilder: (_) => [
                 if (isMod) PopupMenuItem(value: 'pin', child: Text(p['pinned'] == true ? 'Unpin' : 'Pin to top')),
                 if (p['author'] != me) const PopupMenuItem(value: 'report', child: Text('Report')),
+                if (p['author'] == me) const PopupMenuItem(value: 'edit', child: Text('Edit')),
                 if (canDelete) const PopupMenuItem(value: 'del', child: Text('Delete')),
               ],
             ),
@@ -616,7 +657,15 @@ class _HomeState extends State<HomePage> {
     );
   }
   @override
-  Widget build(BuildContext context) => narrow(ListView(padding: const EdgeInsets.all(12), children: [
+  Widget build(BuildContext context) => narrow(RefreshIndicator(
+      onRefresh: () async {
+        await _load();
+        await _loadStories();
+        await _loadNotes();
+      },
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
+        if (widget.me['suspended'] == true) _banner(Icons.block, 'Your account is suspended. You can read, but you can’t post or chat right now.', Theme.of(context).colorScheme.error),
+        for (final n in notes) _banner(Icons.campaign_outlined, n['body'].toString(), Theme.of(context).colorScheme.primary),
         _hero(),
         _storyRow(),
         const SizedBox(height: 8),
@@ -625,7 +674,7 @@ class _HomeState extends State<HomePage> {
             Row(children: [
               Avatar(widget.me['name'], photo: widget.me['photo']),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: postCtrl, minLines: 1, maxLines: 5, decoration: InputDecoration(hintText: '${t('What’s on your mind')}, ${widget.me['name'].toString().split(' ').first}?', border: InputBorder.none))),
+              Expanded(child: TextField(controller: t, minLines: 1, maxLines: 5, decoration: InputDecoration(hintText: '${tr('What’s on your mind')}, ${widget.me['name'].toString().split(' ').first}?', border: InputBorder.none))),
             ]),
             const Divider(),
             Row(children: [
@@ -634,13 +683,13 @@ class _HomeState extends State<HomePage> {
               const Spacer(),
               if (rooms.isNotEmpty) DropdownButton<String>(value: room, underline: const SizedBox(), items: [for (final r in rooms) DropdownMenuItem(value: r['id'] as String, child: Text(r['name']))], onChanged: (v) => setState(() => room = v)),
               const SizedBox(width: 8),
-              FilledButton(onPressed: busy ? null : _post, child: Text(t('Post'))),
+              FilledButton(onPressed: busy ? null : _post, child: Text(tr('Post'))),
             ]),
           ]),
         ),
         if (posts.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Nothing here yet. Be the first to share something with the chaupal.')),
         ...posts.map(_card),
-      ]));
+      ])));
 }
 
 String? _s(dynamic v) {
@@ -648,11 +697,12 @@ String? _s(dynamic v) {
   return (x == null || x.isEmpty) ? null : x;
 }
 
-int? ageOf(dynamic dob) {
-  final d = DateTime.tryParse((dob ?? '').toString());
-  if (d == null) return null;
-  final n = DateTime.now();
-  return n.year - d.year - ((n.month < d.month || (n.month == d.month && n.day < d.day)) ? 1 : 0);
+int? ageOf(M m) => (m['age'] as num?)?.toInt();
+
+String subtitleOf(M m) {
+  final r = _s(m['role']);
+  final j = [r == 'Member' ? null : r, _s(m['native_city']) ?? _s(m['city'])].whereType<String>().join(' · ');
+  return j.isEmpty ? 'Community member' : j;
 }
 
 String fmtDate(dynamic iso) {
@@ -723,7 +773,7 @@ class _MembersState extends State<MembersPage> {
       onRefresh: _refresh,
       child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
         Row(children: [
-          Expanded(child: Text(t('Members'), style: Theme.of(context).textTheme.headlineSmall)),
+          Expanded(child: Text(tr('Members'), style: Theme.of(context).textTheme.headlineSmall)),
           Tag('${l.length} ${l.length == 1 ? 'member' : 'members'}', icon: Icons.groups_outlined),
         ]),
         const SizedBox(height: 12),
@@ -756,11 +806,11 @@ class _MembersState extends State<MembersPage> {
                           Flexible(child: Text(m['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))),
                           if (m['id'] == widget.me['id']) const Padding(padding: EdgeInsets.only(left: 6), child: Tag('You')),
                         ]),
-                        Text([_s(m['role']), _s(m['native_city']) ?? _s(m['city'])].whereType<String>().join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
+                        Text(subtitleOf(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
                         const SizedBox(height: 6),
                         Wrap(spacing: 6, runSpacing: 4, children: [
                           if (_s(m['gotra']) != null) Tag(m['gotra'], icon: Icons.account_tree_outlined),
-                          if (ageOf(m['dob']) != null) Tag('${ageOf(m['dob'])} yrs'),
+                          if (ageOf(m) != null) Tag('${ageOf(m)} yrs'),
                           if (m['is_admin'] == true) const Tag('Admin') else if (m['is_moderator'] == true) const Tag('Moderator'),
                         ]),
                       ]),
@@ -799,15 +849,16 @@ Widget infoPanel(BuildContext c, String title, List<(String, String?)> rows) {
   );
 }
 
-Widget memberSections(BuildContext c, M m) {
-  final age = ageOf(m['dob']);
+Widget memberSections(BuildContext c, M m, {Map<String, dynamic>? priv}) {
+  final age = ageOf(m);
   String join(List<dynamic> p) => p.map(_s).whereType<String>().join(', ');
   return Column(children: [
     infoPanel(c, 'About', [('Bio', _s(m['bio'])), ('Interests', (m['tags'] as List?)?.join(', '))]),
     infoPanel(c, 'Personal', [
       ('Gender', _s(m['gender']) == null ? null : '${m['gender']}'[0].toUpperCase() + '${m['gender']}'.substring(1)),
-      ('Date of birth', _s(m['dob']) == null ? null : '${fmtDate(m['dob'])}${age != null ? '  ($age yrs)' : ''}'),
-      ('Anniversary', fmtDate(m['anniversary'])),
+      ('Age', age == null ? null : '$age years'),
+      ('Date of birth', priv == null ? null : fmtDate(priv['dob'])),
+      ('Anniversary', priv == null ? null : fmtDate(priv['anniversary'])),
       ('Gotra', _s(m['gotra'])),
       ('Duty / occupation', _s(m['role'])),
       ('Current city', _s(m['city'])),
@@ -826,11 +877,11 @@ Widget memberHero(BuildContext c, M m) => Container(
         Container(padding: const EdgeInsets.all(4), decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle), child: Avatar(m['name'], r: 52, photo: m['photo'])),
         const SizedBox(height: 12),
         Text(m['name'], textAlign: TextAlign.center, style: display(26, color: Colors.white)),
-        Text([_s(m['role']), _s(m['native_city']) ?? _s(m['city'])].whereType<String>().join(' · '), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+        Text(subtitleOf(m), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 6, alignment: WrapAlignment.center, children: [
           if (_s(m['gotra']) != null) _HeroTag('Gotra: ${m['gotra']}'),
-          if (ageOf(m['dob']) != null) _HeroTag('${ageOf(m['dob'])} yrs'),
+          if (ageOf(m) != null) _HeroTag('${ageOf(m)} yrs'),
           if (m['is_admin'] == true) const _HeroTag('Admin') else if (m['is_moderator'] == true) const _HeroTag('Moderator'),
         ]),
       ]),
@@ -1042,10 +1093,22 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfileState extends State<ProfilePage> {
+  Map<String, dynamic> priv = {};
+  @override
+  void initState() {
+    super.initState();
+    _loadPriv();
+  }
+  Future<void> _loadPriv() async {
+    try {
+      final r = await db.from('member_private').select().eq('id', widget.me['id']).maybeSingle();
+      if (r != null && mounted) setState(() => priv = Map<String, dynamic>.from(r));
+    } catch (_) {}
+  }
   @override
   Widget build(BuildContext context) {
     final me = widget.me;
-    final filled = [me['gotra'], me['mobile'], me['dob'], me['native_city'], me['photo'], me['bio']].where((v) => _s(v) != null).length;
+    final filled = [me['gotra'], me['mobile'], me['age'], me['native_city'], me['photo'], me['bio']].where((v) => _s(v) != null).length;
     return narrow(ListView(padding: const EdgeInsets.all(14), children: [
       memberHero(context, me),
       const SizedBox(height: 12),
@@ -1053,10 +1116,13 @@ class _ProfileState extends State<ProfilePage> {
         Expanded(
           child: FilledButton.icon(
             icon: const Icon(Icons.edit_outlined),
-            label: Text(t('Edit profile')),
+            label: Text(tr('Edit profile')),
             onPressed: () async {
               final m = await Navigator.push<M>(context, MaterialPageRoute(builder: (_) => EditProfilePage(me: me)));
-              if (m != null) widget.onChanged(m);
+              if (m != null) {
+                widget.onChanged(m);
+                _loadPriv();
+              }
             },
           ),
         ),
@@ -1065,6 +1131,7 @@ class _ProfileState extends State<ProfilePage> {
           FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AdminPage(me: me))), icon: const Icon(Icons.admin_panel_settings_outlined), label: const Text('Admin')),
         ],
       ]),
+      Padding(padding: const EdgeInsets.only(top: 8), child: OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MyContentPage(me: me))), icon: const Icon(Icons.video_library_outlined), label: const Text('Manage my posts, reels & stories'))),
       if (filled < 6)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -1076,12 +1143,12 @@ class _ProfileState extends State<ProfilePage> {
             const Text('Add your gotra, mobile, birthday, native place and a photo so people can find and call you.'),
           ])),
         ),
-      memberSections(context, me),
+      memberSections(context, me, priv: priv),
       const SizedBox(height: 16),
       if (db.auth.currentUser?.isAnonymous ?? false)
-        FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: true))), icon: const Icon(Icons.mail_outline), label: Text(t('Save my account'))),
-      TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedPage())), icon: const Icon(Icons.block), label: Text(t('Blocked members'))),
-      OutlinedButton(onPressed: () async { if (await confirm(context, 'If you haven’t saved your account with an email, signing out means you can’t get this profile back. Sign out anyway?')) db.auth.signOut(); }, child: Text(t('Sign out'))),
+        FilledButton.tonalIcon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmailCodePage(link: true))), icon: const Icon(Icons.mail_outline), label: Text(tr('Save my account'))),
+      TextButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BlockedPage())), icon: const Icon(Icons.block), label: Text(tr('Blocked members'))),
+      OutlinedButton(onPressed: () async { if (await confirm(context, 'If you haven’t saved your account with an email, signing out means you can’t get this profile back. Sign out anyway?')) db.auth.signOut(); }, child: Text(tr('Sign out'))),
       TextButton(
         onPressed: () async {
           if (!await confirm(context, 'Delete your account and everything you posted? This can’t be undone.')) return;
@@ -1094,7 +1161,7 @@ class _ProfileState extends State<ProfilePage> {
             if (mounted) toast(context, errText(e));
           }
         },
-        child: Text(t('Delete my account'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Text(tr('Delete my account'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
       ),
     ]));
   }
@@ -1139,7 +1206,7 @@ class _NotifState extends State<NotificationsPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(t('Notifications'))),
+      appBar: AppBar(title: Text(tr('Notifications'))),
       body: narrow(!loaded
           ? const Center(child: CircularProgressIndicator())
           : items.isEmpty
@@ -1178,7 +1245,23 @@ class _EditState extends State<EditProfilePage> {
   late final nAddr = c('native_address'), nCity = c('native_city'), nState = c('native_state'), wAddr = c('work_address'), wCity = c('work_city'), wState = c('work_state');
   late final tags = TextEditingController(text: ((widget.me['tags'] as List?) ?? []).join(', '));
   late String gender = (widget.me['gender'] ?? '').toString();
-  late String dob = (widget.me['dob'] ?? '').toString(), anni = (widget.me['anniversary'] ?? '').toString();
+  String dob = '', anni = '';
+  @override
+  void initState() {
+    super.initState();
+    _loadPriv();
+  }
+  Future<void> _loadPriv() async {
+    try {
+      final r = await db.from('member_private').select().eq('id', widget.me['id']).maybeSingle();
+      if (r != null && mounted) {
+        setState(() {
+          dob = (r['dob'] ?? '').toString();
+          anni = (r['anniversary'] ?? '').toString();
+        });
+      }
+    } catch (_) {}
+  }
   Uint8List? newPhoto;
   bool busy = false;
   Future<void> _pick() async {
@@ -1221,13 +1304,15 @@ class _EditState extends State<EditProfilePage> {
       final u = <String, dynamic>{
         'name': v(name), 'role': v(role).isEmpty ? 'Member' : v(role), 'city': v(city), 'bio': v(bio), 'photo': url,
         'tags': tags.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).take(4).toList(),
-        'gender': gender.isEmpty ? null : gender, 'dob': dob.isEmpty ? null : dob, 'anniversary': anni.isEmpty ? null : anni,
+        'gender': gender.isEmpty ? null : gender,
         'gotra': v(gotra), 'mobile': v(mobile), 'whatsapp': v(whatsapp), 'contact_email': v(email),
         'native_address': v(nAddr), 'native_city': v(nCity), 'native_state': v(nState),
         'work_address': v(wAddr), 'work_city': v(wCity), 'work_state': v(wState),
       };
       await db.from('profiles').update(u).eq('id', widget.me['id']);
-      if (mounted) Navigator.pop(context, M.from({...widget.me, ...u}));
+      await db.from('member_private').upsert({'id': widget.me['id'], 'dob': dob.isEmpty ? null : dob, 'anniversary': anni.isEmpty ? null : anni});
+      final fresh = await db.from('profiles').select('age').eq('id', widget.me['id']).maybeSingle();
+      if (mounted) Navigator.pop(context, M.from({...widget.me, ...u, 'age': fresh?['age']}));
     } catch (e) {
       if (mounted) {
         toast(context, errText(e));
@@ -1256,8 +1341,8 @@ class _EditState extends State<EditProfilePage> {
               onSelectionChanged: (s) => setState(() => gender = s.isEmpty ? '' : s.first),
             ),
           ),
-          _dateField('Date of birth', dob, true),
-          _dateField('Anniversary', anni, false),
+          _dateField('Date of birth (others only see your age)', dob, true),
+          _dateField('Anniversary (private)', anni, false),
           field(gotra, 'Gotra'),
           field(role, 'Duty details / what you do'),
           field(bio, 'A line about you', lines: 3),
@@ -1282,14 +1367,14 @@ class _EditState extends State<EditProfilePage> {
       );
 }
 
-Future<String?> askText(BuildContext c, String title) {
-  final t = TextEditingController();
+Future<String?> askText(BuildContext c, String title, {String initial = '', String ok = 'Share', bool skip = true}) {
+  final t = TextEditingController(text: initial);
   return showDialog<String>(
     context: c,
     builder: (d) => AlertDialog(
       title: Text(title),
       content: TextField(controller: t, autofocus: true, maxLength: 200),
-      actions: [TextButton(onPressed: () => Navigator.pop(d, ''), child: const Text('Skip')), FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('Share'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(d, skip ? '' : null), child: Text(skip ? 'Skip' : 'Cancel')), FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: Text(ok))],
     ),
   );
 }
@@ -1307,7 +1392,7 @@ class _CommentsState extends State<CommentsSheet> {
   String get _t => widget.reel ? 'reel_comments' : 'comments';
   String get _c => widget.reel ? 'reel_id' : 'post_id';
   List<M> items = [];
-  final box = TextEditingController();
+  final t = TextEditingController();
   RealtimeChannel? ch;
   @override
   void initState() {
@@ -1318,7 +1403,7 @@ class _CommentsState extends State<CommentsSheet> {
   @override
   void dispose() {
     if (ch != null) db.removeChannel(ch!);
-    box.dispose();
+    t.dispose();
     super.dispose();
   }
   Future<void> _load() async {
@@ -1326,9 +1411,9 @@ class _CommentsState extends State<CommentsSheet> {
     if (mounted) setState(() => items = r.map((e) => M.from(e)).toList());
   }
   Future<void> _send() async {
-    final b = box.text.trim();
+    final b = t.text.trim();
     if (b.isEmpty) return;
-    box.clear();
+    t.clear();
     try {
       await db.from(_t).insert({_c: widget.postId, 'body': b});
     } catch (e) {
@@ -1341,7 +1426,7 @@ class _CommentsState extends State<CommentsSheet> {
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * .7,
           child: narrow(Column(children: [
-            Text(t('Comments'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text(tr('Comments'), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
             Expanded(
               child: items.isEmpty
                   ? const Center(child: Text('No comments yet. Start the conversation.'))
@@ -1358,7 +1443,7 @@ class _CommentsState extends State<CommentsSheet> {
             Padding(
               padding: const EdgeInsets.all(10),
               child: Row(children: [
-                Expanded(child: TextField(controller: box, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: 'Write a comment', border: OutlineInputBorder(borderRadius: BorderRadius.circular(30)), contentPadding: const EdgeInsets.symmetric(horizontal: 18)))),
+                Expanded(child: TextField(controller: t, onSubmitted: (_) => _send(), decoration: InputDecoration(hintText: 'Write a comment', border: OutlineInputBorder(borderRadius: BorderRadius.circular(30)), contentPadding: const EdgeInsets.symmetric(horizontal: 18)))),
                 const SizedBox(width: 8),
                 IconButton.filled(tooltip: 'Send', icon: const Icon(Icons.send), onPressed: _send),
               ]),
@@ -1367,7 +1452,7 @@ class _CommentsState extends State<CommentsSheet> {
         ),
       );
 }
-                
+
 class StoryViewerPage extends StatefulWidget {
   final List<M> stories;
   const StoryViewerPage({required this.stories, super.key});
@@ -1556,7 +1641,7 @@ class _ReelItemState extends State<ReelItem> {
   }
   @override
   Widget build(BuildContext context) {
-    final r = widget.reel, likes = r['reel_likes'] as List, liked = likes.any((l) => l['user_id'] == widget.me['id']), cap = (r['caption'] ?? '').toString(), rl = r['reel_comments'] as List, rc = rl.isEmpty ? 0 : rl.first['count'];
+    final r = widget.reel, likes = r['reel_likes'] as List, liked = likes.any((l) => l['user_id'] == widget.me['id']), cap = (r['caption'] ?? '').toString(), rl = r['reel_comments'] as List, rc = rl.isEmpty ? 0 : rl.first['count'], mine = r['author'] == widget.me['id'] || widget.me['is_admin'] == true || widget.me['is_moderator'] == true;
     const white = TextStyle(color: Colors.white);
     return Stack(fit: StackFit.expand, children: [
       GestureDetector(
@@ -1597,6 +1682,27 @@ class _ReelItemState extends State<ReelItem> {
             onPressed: () => showModalBottomSheet(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => CommentsSheet(postId: r['id'], me: widget.me, reel: true)),
           ),
           Text('$rc', style: white),
+          if (mine)
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              icon: const Icon(Icons.more_vert, color: Colors.white),
+              onSelected: (v) async {
+                try {
+                  if (v == 'del') {
+                    if (await confirm(context, 'Delete this reel?')) await db.from('reels').delete().eq('id', r['id']);
+                  } else {
+                    final n = await askText(context, 'Edit caption', initial: cap, ok: 'Save', skip: false);
+                    if (n != null) await db.from('reels').update({'caption': n}).eq('id', r['id']);
+                  }
+                } catch (e) {
+                  if (mounted) toast(context, errText(e));
+                }
+              },
+              itemBuilder: (_) => [
+                if (r['author'] == widget.me['id']) const PopupMenuItem(value: 'edit', child: Text('Edit caption')),
+                const PopupMenuItem(value: 'del', child: Text('Delete reel')),
+              ],
+            ),
         ]),
       ),
     ]);
@@ -1759,79 +1865,143 @@ class _ExploreState extends State<ExplorePage> {
   }
   List<M> _suggested() {
     final mine = ((widget.me['tags'] as List?) ?? []).map((t) => t.toString().toLowerCase()).toSet();
-    int score(M p) => ((p['tags'] as List?) ?? []).where((t) => mine.contains(t.toString().toLowerCase())).length;
+    int score(M p) => ((p['tags'] as List?) ?? []).where((t) => mine.contains(t.toString().toLowerCase())).length + (p['gotra'] != null && p['gotra'] == widget.me['gotra'] && p['gotra'] != '' ? 2 : 0);
     final l = people.values.where((p) => p['id'] != widget.me['id'] && !blocked.contains(p['id'])).toList()..sort((a, b) => score(b).compareTo(score(a)));
-    return l.take(5).toList();
+    return l.take(8).toList();
   }
-  Widget _h(String t, {Widget? trailing}) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
-        child: Row(children: [Expanded(child: Text(t, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))), if (trailing != null) trailing]),
+  Widget _h(String title, {String? action, VoidCallback? onAction}) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 22, 4, 10),
+        child: Row(children: [Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)), if (action != null) TextButton(onPressed: onAction, child: Text(action))]),
       );
+  Widget _badge(String iso) {
+    final d = DateTime.parse(iso).toLocal();
+    const m = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    return Container(
+      width: 56,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(gradient: sunrise, borderRadius: BorderRadius.circular(16)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(m[d.month - 1], style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w800)),
+        Text('${d.day}', style: display(24, color: Colors.white)),
+      ]),
+    );
+  }
   Widget _event(M e) {
     final rs = e['event_rsvps'] as List, my = rs.where((r) => r['user_id'] == widget.me['id']).map((r) => r['status']).firstOrNull;
     final going = rs.where((r) => r['status'] == 'going').length, cs = Theme.of(context).colorScheme;
     final canDel = e['created_by'] == widget.me['id'] || widget.me['is_admin'] == true || widget.me['is_moderator'] == true;
     final place = (e['place'] ?? '').toString(), details = (e['details'] ?? '').toString();
     return Padding(
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Icon(Icons.event, color: cs.primary),
-            const SizedBox(width: 8),
-            Expanded(child: Text(e['title'], style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _badge(e['starts_at']),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(e['title'], style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                const SizedBox(height: 4),
+                Row(children: [Icon(Icons.schedule, size: 15, color: cs.onSurfaceVariant), const SizedBox(width: 4), Text(fmtWhen(e['starts_at']).split(' · ').last, style: TextStyle(color: cs.onSurfaceVariant))]),
+                if (place.isNotEmpty) Row(children: [Icon(Icons.place_outlined, size: 15, color: cs.onSurfaceVariant), const SizedBox(width: 4), Expanded(child: Text(place, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)))]),
+              ]),
+            ),
             if (canDel) IconButton(tooltip: 'Delete event', icon: const Icon(Icons.delete_outline), onPressed: () async { await db.from('events').delete().eq('id', e['id']); _load(); }),
           ]),
-          Text('${fmtWhen(e['starts_at'])}${place.isNotEmpty ? ' · $place' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
-          if (details.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(details)),
-          const SizedBox(height: 8),
+          if (details.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(details)),
+          const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            ChoiceChip(label: Text(t('Going')), selected: my == 'going', onSelected: (_) => _rsvp(e, 'going', my)),
-            ChoiceChip(label: Text(t('Maybe')), selected: my == 'maybe', onSelected: (_) => _rsvp(e, 'maybe', my)),
-            Text('$going going · hosted by ${nameOf(e['created_by'])}', style: Theme.of(context).textTheme.bodySmall),
+            ChoiceChip(label: Text(tr('Going')), selected: my == 'going', onSelected: (_) => _rsvp(e, 'going', my)),
+            ChoiceChip(label: Text(tr('Maybe')), selected: my == 'maybe', onSelected: (_) => _rsvp(e, 'maybe', my)),
+            Text('$going going · by ${nameOf(e['created_by'])}', style: Theme.of(context).textTheme.bodySmall),
           ]),
         ]),
       ),
     );
   }
   @override
-  Widget build(BuildContext context) => narrow(ListView(padding: const EdgeInsets.all(12), children: [
-        _h(t('Upcoming events'), trailing: FilledButton.tonalIcon(icon: const Icon(Icons.add), label: Text(t('New event')), onPressed: () async {
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme, sug = _suggested();
+    return narrow(RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.fromLTRB(14, 0, 14, 24), children: [
+        _h(tr('Upcoming events'), action: '+ New event', onAction: () async {
           final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const CreateEventPage()));
           if (ok == true) _load();
-        })),
-        if (events.isEmpty) const Panel(child: Text('No upcoming events. Plan the first one.')),
+        }),
+        if (events.isEmpty) const Panel(child: Text('No upcoming events yet. Be the first to plan one.')),
         for (final e in events) _event(e),
-        _h(t('Suggested for you')),
-        for (final m in _suggested())
+        _h(tr('Suggested for you')),
+        if (sug.isEmpty) const Panel(child: Text('As more people join, you’ll see suggestions here.')),
+        if (sug.isNotEmpty)
+          SizedBox(
+            height: 196,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              for (final m in sug)
+                Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: SizedBox(
+                    width: 158,
+                    child: Panel(
+                      pad: const EdgeInsets.all(12),
+                      child: InkWell(
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MemberPage(me: widget.me, m: m))),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Avatar(m['name'], r: 30, photo: m['photo']),
+                          const SizedBox(height: 8),
+                          Text(m['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
+                          Text(subtitleOf(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                          const SizedBox(height: 10),
+                          SizedBox(width: double.infinity, child: FilledButton.tonal(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 8)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, other: m))), child: const Text('Message'))),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        _h(tr('Trending this week')),
+        if (trending.isEmpty) const Panel(child: Text('The most-liked posts of the week will show up here.')),
+        for (var k = 0; k < trending.length; k++)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(bottom: 8),
             child: Panel(
-              pad: const EdgeInsets.symmetric(horizontal: 6),
-              child: ListTile(
-                leading: Avatar(m['name'], r: 22, photo: m['photo']),
-                title: Text(m['name'], style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('${m['role']} · ${m['city']}'),
-                trailing: IconButton(tooltip: 'Message privately', icon: const Icon(Icons.chat_bubble_outline), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, other: m)))),
-              ),
+              pad: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(children: [
+                Text('${k + 1}', style: display(22, color: cs.primary)),
+                const SizedBox(width: 14),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text((trending[k]['body'] ?? 'Photo post').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(nameOf(trending[k]['author']), style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                ])),
+                const SizedBox(width: 8),
+                Icon(Icons.favorite, size: 16, color: cs.primary),
+                const SizedBox(width: 4),
+                Text('${(trending[k]['likes'] as List).length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ]),
             ),
           ),
-        _h(t('Trending this week')),
-        if (trending.isEmpty) const Panel(child: Text('The most-liked posts of the week will show up here.')),
-        for (final item in trending)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Panel(child: ListTile(contentPadding: EdgeInsets.zero, leading: Avatar(nameOf(item['author']), r: 20, photo: people[item['author']]?['photo']), title: Text((item['body'] ?? 'Photo post').toString(), maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: Text('${nameOf(item['author'])} · ${(item['likes'] as List).length} likes'))),
-          ),
-        _h(t('Rooms')),
-        Wrap(spacing: 8, runSpacing: 8, children: [for (final r in rooms) ActionChip(avatar: const Icon(Icons.tag, size: 18), label: Text(r['name']), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, room: r))))]),
-        _h('Community'),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.people_outline),
-          label: Text('Browse all ${people.length} members'),
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Members')), body: MembersPage(me: widget.me)))),
+        _h(tr('Rooms')),
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final r in rooms) ActionChip(avatar: Icon(Icons.tag, size: 18, color: cs.primary), label: Text(r['name']), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, room: r))))]),
+        const SizedBox(height: 22),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(gradient: sunrise, borderRadius: BorderRadius.circular(22)),
+          child: Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${people.length} members', style: display(22, color: Colors.white)),
+              const Text('Find people by gotra, city or work.', style: TextStyle(color: Colors.white)),
+            ])),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFFD62B1F)),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(tr('Members'))), body: MembersPage(me: widget.me)))),
+              child: const Text('Browse'),
+            ),
+          ]),
         ),
-      ]));
+      ]),
+    ));
+  }
 }
 
 class CreateEventPage extends StatefulWidget {
@@ -1890,11 +2060,20 @@ class AdminPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final admin = me['is_admin'] == true;
+    final tabs = <(String, Widget)>[
+      if (admin) ('Overview', const _StatsTab()),
+      ('Reports', const _ReportsTab()),
+      ('Content', _ContentTab(me: me)),
+      ('Members', _MembersTab(me: me)),
+      if (admin) ('Rooms', const _RoomsTab()),
+      if (admin) ('Announce', const _AnnounceTab()),
+      if (admin) ('Settings', const _SettingsTab()),
+    ];
     return DefaultTabController(
-      length: admin ? 3 : 1,
+      length: tabs.length,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Admin tools'), bottom: TabBar(tabs: [const Tab(text: 'Reports'), if (admin) const Tab(text: 'Members'), if (admin) const Tab(text: 'Rooms')])),
-        body: TabBarView(children: [const _ReportsTab(), if (admin) _MembersTab(me: me), if (admin) const _RoomsTab()]),
+        appBar: AppBar(title: Text(admin ? 'Admin panel' : 'Moderator tools'), bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [for (final x in tabs) Tab(text: x.$1)])),
+        body: TabBarView(children: [for (final x in tabs) x.$2]),
       ),
     );
   }
@@ -1951,6 +2130,203 @@ class _ReportsState extends State<_ReportsTab> {
   }
 }
 
+class _StatsTab extends StatefulWidget {
+  const _StatsTab();
+  @override
+  State<_StatsTab> createState() => _StatsState();
+}
+
+class _StatsState extends State<_StatsTab> {
+  Map<String, dynamic>? stats;
+  static const items = [
+    ('Members', 'members', Icons.groups_outlined), ('Suspended', 'suspended', Icons.block), ('Posts', 'posts', Icons.article_outlined),
+    ('Reels', 'reels', Icons.play_circle_outline), ('Live stories', 'stories', Icons.auto_stories_outlined), ('Comments', 'comments', Icons.mode_comment_outlined),
+    ('Upcoming events', 'events', Icons.event_outlined), ('Messages', 'messages', Icons.chat_bubble_outline), ('Open reports', 'reports', Icons.flag_outlined),
+  ];
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await db.rpc('admin_stats');
+      if (mounted) setState(() => stats = Map<String, dynamic>.from(r as Map));
+    } catch (e) {
+      if (mounted) {
+        setState(() => stats = {});
+        toast(context, errText(e));
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (stats == null) return const Center(child: CircularProgressIndicator());
+    final cs = Theme.of(context).colorScheme;
+    return narrow(RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(14), children: [
+        Text('Community at a glance', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 12),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 1.5,
+          children: [
+            for (final i in items)
+              Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(i.$3, color: cs.primary),
+                const SizedBox(height: 6),
+                Text('${stats![i.$2] ?? 0}', style: display(28)),
+                Text(i.$1, style: TextStyle(color: cs.onSurfaceVariant)),
+              ])),
+          ],
+        ),
+      ]),
+    ));
+  }
+}
+
+class ContentList extends StatefulWidget {
+  final String table, authorCol;
+  final String? textField, authorId;
+  final M me;
+  const ContentList({required this.table, required this.me, this.textField, this.authorCol = 'author', this.authorId, super.key});
+  @override
+  State<ContentList> createState() => _ContentListState();
+}
+
+class _ContentListState extends State<ContentList> {
+  List<M>? items;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      var q = db.from(widget.table).select();
+      if (widget.authorId != null) q = q.eq(widget.authorCol, widget.authorId!);
+      final r = await q.order('created_at', ascending: false).limit(100);
+      if (mounted) setState(() => items = r.map((e) => M.from(e)).toList());
+    } catch (e) {
+      if (mounted) {
+        setState(() => items = []);
+        toast(context, errText(e));
+      }
+    }
+  }
+  Widget _thumb(M r) {
+    final cs = Theme.of(context).colorScheme;
+    Widget box(Widget c) => Container(width: 48, height: 48, decoration: BoxDecoration(color: cs.primary.withOpacity(.12), borderRadius: BorderRadius.circular(12)), child: c);
+    final url = r['media_url'];
+    if (url != null && widget.table != 'reels') {
+      return ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(url, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, __, ___) => box(Icon(Icons.image_outlined, color: cs.primary))));
+    }
+    final icon = switch (widget.table) { 'reels' => Icons.play_circle_outline, 'events' => Icons.event, 'comments' => Icons.mode_comment_outlined, _ => Icons.article_outlined };
+    return box(Icon(icon, color: cs.primary));
+  }
+  String _label(M r) {
+    final f = widget.textField;
+    return (f == null ? null : _s(r[f])) ?? (widget.table == 'stories' ? 'Story photo' : widget.table == 'posts' ? 'Photo post' : 'Untitled');
+  }
+  Future<void> _edit(M r) async {
+    final n = await askText(context, 'Edit', initial: _s(r[widget.textField!]) ?? '', ok: 'Save', skip: false);
+    if (n == null) return;
+    try {
+      await db.from(widget.table).update({widget.textField!: n}).eq('id', r['id']);
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    }
+  }
+  Future<void> _delete(M r) async {
+    if (!await confirm(context, 'Delete this? This can’t be undone.')) return;
+    try {
+      await db.from(widget.table).delete().eq('id', r['id']);
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (items == null) return const Center(child: CircularProgressIndicator());
+    return narrow(RefreshIndicator(
+      onRefresh: _load,
+      child: items!.isEmpty
+          ? ListView(children: const [Padding(padding: EdgeInsets.all(40), child: Center(child: Text('Nothing here yet.')))])
+          : ListView(padding: const EdgeInsets.all(12), children: [
+              for (final r in items!)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Panel(
+                    pad: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: _thumb(r),
+                      title: Text(_label(r), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text('${widget.authorId == null ? '${nameOf(r[widget.authorCol])} · ' : ''}${ago(r['created_at'])}'),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (r[widget.authorCol] == widget.me['id'] && widget.textField != null && (widget.table == 'posts' || widget.table == 'reels')) IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(r)),
+                        IconButton(tooltip: 'Delete', icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error), onPressed: () => _delete(r)),
+                      ]),
+                    ),
+                  ),
+                ),
+            ]),
+    ));
+  }
+}
+
+class MyContentPage extends StatelessWidget {
+  final M me;
+  const MyContentPage({required this.me, super.key});
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 3,
+        child: Scaffold(
+          appBar: AppBar(title: const Text('My posts, reels & stories'), bottom: const TabBar(tabs: [Tab(text: 'Posts'), Tab(text: 'Reels'), Tab(text: 'Stories')])),
+          body: TabBarView(children: [
+            ContentList(table: 'posts', textField: 'body', me: me, authorId: me['id']),
+            ContentList(table: 'reels', textField: 'caption', me: me, authorId: me['id']),
+            ContentList(table: 'stories', me: me, authorId: me['id']),
+          ]),
+        ),
+      );
+}
+
+class _ContentTab extends StatefulWidget {
+  final M me;
+  const _ContentTab({required this.me});
+  @override
+  State<_ContentTab> createState() => _ContentTabState();
+}
+
+class _ContentTabState extends State<_ContentTab> {
+  String k = 'posts';
+  static const List<(String, String, String?, String)> kinds = [
+    ('posts', 'Posts', 'body', 'author'), ('reels', 'Reels', 'caption', 'author'), ('stories', 'Stories', null, 'author'),
+    ('comments', 'Comments', 'body', 'author'), ('events', 'Events', 'title', 'created_by'),
+  ];
+  @override
+  Widget build(BuildContext context) {
+    final cur = kinds.firstWhere((x) => x.$1 == k);
+    return Column(children: [
+      SizedBox(
+        height: 56,
+        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.all(10), children: [
+          for (final x in kinds) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(x.$2), selected: k == x.$1, onSelected: (_) => setState(() => k = x.$1))),
+        ]),
+      ),
+      Expanded(child: ContentList(key: ValueKey(k), table: cur.$1, textField: cur.$3, authorCol: cur.$4, me: widget.me)),
+    ]);
+  }
+}
+
 class _MembersTab extends StatefulWidget {
   final M me;
   const _MembersTab({required this.me});
@@ -1960,24 +2336,44 @@ class _MembersTab extends StatefulWidget {
 
 class _MembersTabState extends State<_MembersTab> {
   List<M>? items;
+  String q = '';
   @override
   void initState() {
     super.initState();
     _load();
   }
   Future<void> _load() async {
-    final r = await db.from('profiles').select().order('name');
-    if (mounted) setState(() => items = r.map((e) => M.from(e)).toList());
+    try {
+      final r = await db.from('profiles').select().order('name');
+      final l = r.map((e) => M.from(e)).toList();
+      people = {for (final p in l) p['id'] as String: p};
+      if (mounted) setState(() => items = l);
+    } catch (e) {
+      if (mounted) {
+        setState(() => items = []);
+        toast(context, errText(e));
+      }
+    }
   }
   Future<void> _act(M m, String v) async {
     try {
-      if (v == 'mod') {
-        await db.rpc('set_moderator', params: {'p_user': m['id'], 'p_on': m['is_moderator'] != true});
-      } else if (v == 'rm') {
-        if (!await confirm(context, 'Remove ${m['name']} from Dhartiputra? Their posts will be deleted.')) return;
-        await db.from('profiles').delete().eq('id', m['id']);
+      switch (v) {
+        case 'view':
+          Navigator.push(context, MaterialPageRoute(builder: (_) => MemberPage(me: widget.me, m: m)));
+          return;
+        case 'mod':
+          await db.rpc('set_moderator', params: {'p_user': m['id'], 'p_on': m['is_moderator'] != true});
+        case 'admin':
+          if (!await confirm(context, m['is_admin'] == true ? 'Remove admin rights from ${m['name']}?' : 'Make ${m['name']} an admin? They will be able to manage everything.')) return;
+          await db.rpc('set_admin', params: {'p_user': m['id'], 'p_on': m['is_admin'] != true});
+        case 'susp':
+          await db.rpc('set_suspended', params: {'p_user': m['id'], 'p_on': m['suspended'] != true});
+        case 'rm':
+          if (!await confirm(context, 'Remove ${m['name']} from Dhartiputra? Their posts, reels and messages will be deleted for good.')) return;
+          await db.rpc('admin_delete_user', params: {'p_user': m['id']});
       }
       await _load();
+      if (mounted) toast(context, 'Done.');
     } catch (e) {
       if (mounted) toast(context, errText(e));
     }
@@ -1985,22 +2381,46 @@ class _MembersTabState extends State<_MembersTab> {
   @override
   Widget build(BuildContext context) {
     if (items == null) return const Center(child: CircularProgressIndicator());
-    return narrow(ListView(children: [
-      for (final m in items!)
-        ListTile(
-          leading: Avatar(m['name'], photo: m['photo']),
-          title: Text(m['name']),
-          subtitle: Text('${m['is_admin'] == true ? 'Admin' : m['is_moderator'] == true ? 'Moderator' : 'Member'} · ${m['city']}'),
-          trailing: m['id'] == widget.me['id']
-              ? null
-              : PopupMenuButton<String>(
-                  onSelected: (v) => _act(m, v),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(value: 'mod', child: Text(m['is_moderator'] == true ? 'Remove moderator' : 'Make moderator')),
-                    const PopupMenuItem(value: 'rm', child: Text('Remove from community')),
-                  ],
+    final admin = widget.me['is_admin'] == true, cs = Theme.of(context).colorScheme;
+    final l = items!.where((m) => '${m['name']} ${m['mobile']} ${m['gotra']} ${m['native_city']}'.toLowerCase().contains(q.toLowerCase())).toList();
+    return narrow(Column(children: [
+      Padding(padding: const EdgeInsets.all(12), child: TextField(onChanged: (v) => setState(() => q = v), decoration: const InputDecoration(filled: true, border: softBorder, prefixIcon: Icon(Icons.search), hintText: 'Search members'))),
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: [
+            for (final m in l)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Panel(
+                  pad: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Avatar(m['name'], photo: m['photo']),
+                    title: Text(m['name'], style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Wrap(spacing: 6, children: [
+                      Text(subtitleOf(m)),
+                      if (m['is_admin'] == true) const Tag('Admin') else if (m['is_moderator'] == true) const Tag('Moderator'),
+                      if (m['suspended'] == true) Text('Suspended', style: TextStyle(color: cs.error, fontWeight: FontWeight.w700)),
+                    ]),
+                    trailing: m['id'] == widget.me['id']
+                        ? null
+                        : PopupMenuButton<String>(
+                            onSelected: (v) => _act(m, v),
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(value: 'view', child: Text('View member card')),
+                              if (admin) PopupMenuItem(value: 'mod', child: Text(m['is_moderator'] == true ? 'Remove moderator' : 'Make moderator')),
+                              if (admin) PopupMenuItem(value: 'admin', child: Text(m['is_admin'] == true ? 'Remove admin' : 'Make admin')),
+                              if (m['is_admin'] != true) PopupMenuItem(value: 'susp', child: Text(m['suspended'] == true ? 'Lift suspension' : 'Suspend (read only)')),
+                              if (admin) const PopupMenuItem(value: 'rm', child: Text('Remove from community')),
+                            ],
+                          ),
+                  ),
                 ),
+              ),
+          ]),
         ),
+      ),
     ]));
   }
 }
@@ -2022,20 +2442,9 @@ class _RoomsTabState extends State<_RoomsTab> {
     final r = await db.from('rooms').select().order('name');
     if (mounted) setState(() => items = r.map((e) => M.from(e)).toList());
   }
-  Future<void> _add() async {
-    final n = await askText(context, 'Room name');
-    if (n == null || n.isEmpty) return;
+  Future<void> _run(Future<dynamic> Function() f) async {
     try {
-      await db.from('rooms').insert({'name': n});
-      await _load();
-    } catch (e) {
-      if (mounted) toast(context, errText(e));
-    }
-  }
-  Future<void> _del(M r) async {
-    if (!await confirm(context, 'Delete “${r['name']}”? Its chat messages will be removed; posts stay.')) return;
-    try {
-      await db.from('rooms').delete().eq('id', r['id']);
+      await f();
       await _load();
     } catch (e) {
       if (mounted) toast(context, errText(e));
@@ -2045,8 +2454,199 @@ class _RoomsTabState extends State<_RoomsTab> {
   Widget build(BuildContext context) {
     if (items == null) return const Center(child: CircularProgressIndicator());
     return narrow(ListView(padding: const EdgeInsets.all(12), children: [
-      Align(alignment: Alignment.centerLeft, child: FilledButton.tonalIcon(onPressed: _add, icon: const Icon(Icons.add), label: const Text('New room'))),
-      for (final r in items!) ListTile(leading: const CircleAvatar(child: Text('#')), title: Text(r['name']), trailing: IconButton(tooltip: 'Delete room', icon: const Icon(Icons.delete_outline), onPressed: () => _del(r))),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.icon(
+          onPressed: () async {
+            final n = await askText(context, 'New room name', ok: 'Create', skip: false);
+            if (n != null && n.isNotEmpty) _run(() => db.from('rooms').insert({'name': n}));
+          },
+          icon: const Icon(Icons.add),
+          label: const Text('New room'),
+        ),
+      ),
+      const SizedBox(height: 8),
+      for (final r in items!)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Panel(
+            pad: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(child: Text('#')),
+              title: Text(r['name'], style: const TextStyle(fontWeight: FontWeight.w700)),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  tooltip: 'Rename',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: () async {
+                    final n = await askText(context, 'Rename room', initial: r['name'], ok: 'Save', skip: false);
+                    if (n != null && n.isNotEmpty) _run(() => db.from('rooms').update({'name': n}).eq('id', r['id']));
+                  },
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+                  onPressed: () async {
+                    if (await confirm(context, 'Delete “${r['name']}”? Its chat messages are removed; posts stay.')) _run(() => db.from('rooms').delete().eq('id', r['id']));
+                  },
+                ),
+              ]),
+            ),
+          ),
+        ),
+    ]));
+  }
+}
+
+class _AnnounceTab extends StatefulWidget {
+  const _AnnounceTab();
+  @override
+  State<_AnnounceTab> createState() => _AnnounceState();
+}
+
+class _AnnounceState extends State<_AnnounceTab> {
+  List<M>? items;
+  final text = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    final r = await db.from('announcements').select().order('created_at', ascending: false);
+    if (mounted) setState(() => items = r.map((e) => M.from(e)).toList());
+  }
+  Future<void> _run(Future<dynamic> Function() f) async {
+    try {
+      await f();
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (items == null) return const Center(child: CircularProgressIndicator());
+    return narrow(ListView(padding: const EdgeInsets.all(12), children: [
+      Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          TextField(controller: text, maxLines: 3, maxLength: 500, decoration: const InputDecoration(filled: true, border: softBorder, hintText: 'Write a message everyone will see at the top of Home')),
+          FilledButton.icon(
+            icon: const Icon(Icons.campaign_outlined),
+            label: const Text('Post announcement'),
+            onPressed: () {
+              final b = text.text.trim();
+              if (b.isEmpty) return;
+              text.clear();
+              _run(() => db.from('announcements').insert({'body': b}));
+            },
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      for (final a in items!)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Panel(
+            child: Row(children: [
+              Expanded(child: Text(a['body'].toString())),
+              Switch(value: a['active'] == true, onChanged: (v) => _run(() => db.from('announcements').update({'active': v}).eq('id', a['id']))),
+              IconButton(tooltip: 'Delete', icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error), onPressed: () => _run(() => db.from('announcements').delete().eq('id', a['id']))),
+            ]),
+          ),
+        ),
+    ]));
+  }
+}
+
+class _SettingsTab extends StatefulWidget {
+  const _SettingsTab();
+  @override
+  State<_SettingsTab> createState() => _SettingsState();
+}
+
+class _SettingsState extends State<_SettingsTab> {
+  bool? open;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await db.from('app_settings').select().eq('key', 'signups_open').maybeSingle();
+      if (mounted) setState(() => open = r == null ? true : r['value'] != false);
+    } catch (_) {
+      if (mounted) setState(() => open = true);
+    }
+  }
+  String _csv() {
+    String q(dynamic v) => '"${(v ?? '').toString().replaceAll('"', '""')}"';
+    final rows = <List<dynamic>>[
+      ['Name', 'Gotra', 'Mobile', 'WhatsApp', 'Email', 'Native city', 'Native state', 'Current city', 'Work city', 'Role'],
+      for (final p in people.values) [p['name'], p['gotra'], p['mobile'], p['whatsapp'], p['contact_email'], p['native_city'], p['native_state'], p['city'], p['work_city'], p['role']],
+    ];
+    return rows.map((r) => r.map(q).join(',')).join('\n');
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (open == null) return const Center(child: CircularProgressIndicator());
+    return narrow(ListView(padding: const EdgeInsets.all(12), children: [
+      Panel(
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Allow new people to join', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: const Text('Turn off to stop new profiles from being created. Current members are not affected.'),
+          value: open!,
+          onChanged: (v) async {
+            try {
+              await db.from('app_settings').upsert({'key': 'signups_open', 'value': v});
+              if (mounted) setState(() => open = v);
+            } catch (e) {
+              if (mounted) toast(context, errText(e));
+            }
+          },
+        ),
+      ),
+      const SizedBox(height: 12),
+      Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Member list', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          const Text('Copy everyone’s name, gotra, contact and place as a spreadsheet (CSV) to paste anywhere.'),
+          const SizedBox(height: 10),
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.copy_all_outlined),
+            label: Text('Copy ${people.length} members'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: _csv()));
+              if (mounted) toast(context, 'Copied. Paste it into Excel or Google Sheets.');
+            },
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Ages', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          const Text('Members show an age, never a birth date. Refresh ages after birthdays.'),
+          const SizedBox(height: 10),
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh member ages'),
+            onPressed: () async {
+              try {
+                await db.rpc('refresh_ages');
+                if (mounted) toast(context, 'Ages refreshed.');
+              } catch (e) {
+                if (mounted) toast(context, errText(e));
+              }
+            },
+          ),
+        ]),
+      ),
     ]));
   }
 }
@@ -2062,7 +2662,7 @@ class _BlockedState extends State<BlockedPage> {
   Widget build(BuildContext context) {
     final l = people.values.where((p) => blocked.contains(p['id'])).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(t('Blocked members'))),
+      appBar: AppBar(title: Text(tr('Blocked members'))),
       body: narrow(l.isEmpty
           ? const Center(child: Text('You haven’t blocked anyone.'))
           : ListView(children: [
@@ -2075,7 +2675,7 @@ class _BlockedState extends State<BlockedPage> {
                       await setBlock(context, p['id'], false);
                       setState(() {});
                     },
-                    child: Text(t('Unblock')),
+                    child: Text(tr('Unblock')),
                   ),
                 ),
             ])),
