@@ -430,7 +430,7 @@ class _HomeState extends State<HomePage> {
   String? room;
   Uint8List? img;
   bool busy = false;
-  final t = TextEditingController();
+  final postCtrl = TextEditingController();
   RealtimeChannel? ch;
   @override
   void initState() {
@@ -441,7 +441,7 @@ class _HomeState extends State<HomePage> {
   @override
   void dispose() {
     if (ch != null) db.removeChannel(ch!);
-    t.dispose();
+    postCtrl.dispose();
     super.dispose();
   }
   Future<void> _init() async {
@@ -463,7 +463,7 @@ class _HomeState extends State<HomePage> {
     }
   }
   Future<void> _post() async {
-    if (t.text.trim().isEmpty && img == null) return;
+    if (postCtrl.text.trim().isEmpty && img == null) return;
     setState(() => busy = true);
     try {
       String? url;
@@ -472,8 +472,8 @@ class _HomeState extends State<HomePage> {
         await db.storage.from('media').uploadBinary(path, img!, fileOptions: const FileOptions(contentType: 'image/jpeg'));
         url = db.storage.from('media').getPublicUrl(path);
       }
-      await db.from('posts').insert({'body': t.text.trim(), 'media_url': url, 'room_id': room});
-      t.clear();
+      await db.from('posts').insert({'body': postCtrl.text.trim(), 'media_url': url, 'room_id': room});
+      postCtrl.clear();
       img = null;
       await _load();
     } catch (e) {
@@ -625,7 +625,7 @@ class _HomeState extends State<HomePage> {
             Row(children: [
               Avatar(widget.me['name'], photo: widget.me['photo']),
               const SizedBox(width: 10),
-              Expanded(child: TextField(controller: t, minLines: 1, maxLines: 5, decoration: InputDecoration(hintText: '${t('What’s on your mind')}, ${widget.me['name'].toString().split(' ').first}?', border: InputBorder.none))),
+              Expanded(child: TextField(controller: postCtrl, minLines: 1, maxLines: 5, decoration: InputDecoration(hintText: '${t('What’s on your mind')}, ${widget.me['name'].toString().split(' ').first}?', border: InputBorder.none))),
             ]),
             const Divider(),
             Row(children: [
@@ -1818,10 +1818,10 @@ class _ExploreState extends State<ExplorePage> {
           ),
         _h(t('Trending this week')),
         if (trending.isEmpty) const Panel(child: Text('The most-liked posts of the week will show up here.')),
-        for (final t in trending)
+        for (final item in trending)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Panel(child: ListTile(contentPadding: EdgeInsets.zero, leading: Avatar(nameOf(t['author']), r: 20, photo: people[t['author']]?['photo']), title: Text((t['body'] ?? 'Photo post').toString(), maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: Text('${nameOf(t['author'])} · ${(t['likes'] as List).length} likes'))),
+            child: Panel(child: ListTile(contentPadding: EdgeInsets.zero, leading: Avatar(nameOf(item['author']), r: 20, photo: people[item['author']]?['photo']), title: Text((item['body'] ?? 'Photo post').toString(), maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: Text('${nameOf(item['author'])} · ${(item['likes'] as List).length} likes'))),
           ),
         _h(t('Rooms')),
         Wrap(spacing: 8, runSpacing: 8, children: [for (final r in rooms) ActionChip(avatar: const Icon(Icons.tag, size: 18), label: Text(r['name']), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationPage(me: widget.me, room: r))))]),
