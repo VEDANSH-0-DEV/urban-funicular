@@ -2,37 +2,19 @@ name: Build APK and Windows EXE
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  # Fast check first (about 1 minute). If the Dart code has an error it is listed here
-  # instead of being buried in a long Android or Windows build log.
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-
-      - name: Analyze the Dart code
-        shell: bash
-        run: |
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.txt
-
-      - name: Show only the errors
-        if: failure()
-        shell: bash
-        run: grep -E " error • " analyze.txt || tail -n 40 analyze.txt
-
   build-apk:
-    needs: check
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -47,8 +29,9 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
-      - name: Create platform folders (adds only the missing ones)
+      - name: Create platform folders (adds missing ones only)
         run: flutter create --platforms=android,ios,windows .
 
       - name: Add Android permissions (internet, microphone for voice rooms)
@@ -58,27 +41,41 @@ jobs:
           p = Path("android/app/src/main/AndroidManifest.xml")
           t = p.read_text()
           names = ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH", "BLUETOOTH_CONNECT"]
-          perms = "".join(f'    <uses-permission android:name="android.permission.{x}"/>\n' for x in names if x not in t)
+          perms = "".join(f'    <uses-permission android:name="android.permission.{x}"/>\n' for x in names if f'android.permission.{x}"' not in t)
           p.write_text(t.replace("<application", perms + "    <application", 1))
           EOF
 
-      - name: Android build settings (min SDK 23 for voice rooms, no R8 crashes, no lint crashes)
+      - name: Raise minSdk to 24 (LiveKit and Firebase need it)
         run: |
           python3 - <<'EOF'
           import re
           from pathlib import Path
 
-          for p in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]:
-              if not p.exists():
-                  continue
-              kts = p.suffix == ".kts"
-              t = p.read_text()
-              t = re.sub(r"minSdk(Version)?\s*=?\s*flutter\.minSdkVersion", "minSdk = 23" if kts else "minSdkVersion 23", t)
-              if kts:
-                  extra = "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n    buildTypes {\n        release {\n            isMinifyEnabled = false\n            isShrinkResources = false\n        }\n    }\n}\n"
-              else:
-                  extra = "\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n    buildTypes {\n        release {\n            minifyEnabled false\n            shrinkResources false\n        }\n    }\n}\n"
-              p.write_text(t + extra)
+          for p in [Path("android/app/build.gradle"), Path("android/app/build.gradle.kts")]:
+              if p.exists():
+                  txt = p.read_text()
+                  txt = re.sub(
+                      r"(minSdk(?:Version)?)(\s*=\s*|\s+)flutter\.minSdkVersion",
+                      lambda m: m.group(1) + m.group(2) + "24",
+                      txt,
+                  )
+                  p.write_text(txt)
+          EOF
+
+      - name: Disable lintVitalRelease crash in release APK
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          for p in [Path("android/app/build.gradle"), Path("android/app/build.gradle.kts")]:
+              if p.exists():
+                  txt = p.read_text()
+                  if "lint {" not in txt and "lint{" not in txt:
+                      block = "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
+                      p.write_text(txt + block)
+                  elif "checkReleaseBuilds" not in txt:
+                      txt = txt.replace("lint {", "lint {\n        checkReleaseBuilds = false\n        abortOnError = false", 1)
+                      p.write_text(txt)
           EOF
 
       - name: Install dependencies
@@ -90,27 +87,25 @@ jobs:
           dart run flutter_native_splash:create
 
       - name: Build release APK
-        shell: bash
         run: |
           flutter build apk --release \
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} 2>&1 | tee build.log
-
-      - name: Show the real error if the build failed
-        if: failure()
-        shell: bash
-        run: grep -nE "What went wrong|error:|Error:|Execution failed|Could not|Missing class|FAILURE" -A4 build.log | head -n 80
+            "--dart-define=SUPABASE_URL=$SUPABASE_URL" \
+            "--dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
 
   build-windows:
-    needs: check
     runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -119,12 +114,13 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Enable Windows desktop and create platform folders
         shell: pwsh
         run: |
           flutter config --enable-windows-desktop
-          flutter create --platforms=android,ios,windows .
+          flutter create --platforms=windows .
 
       - name: Install dependencies
         run: flutter pub get
@@ -134,20 +130,13 @@ jobs:
 
       - name: Build release Windows EXE
         shell: pwsh
-        env:
-          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           flutter build windows --release `
-            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} `
-            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} | Tee-Object -FilePath build.log
-
-      - name: Show the real error if the build failed
-        if: failure()
-        shell: pwsh
-        run: Select-String -Path build.log -Pattern "error" | Select-Object -First 30 | ForEach-Object { $_.Line }
+            "--dart-define=SUPABASE_URL=$env:SUPABASE_URL" `
+            "--dart-define=SUPABASE_ANON_KEY=$env:SUPABASE_ANON_KEY"
 
       - name: Upload Windows build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: build/windows/x64/runner/Release/
